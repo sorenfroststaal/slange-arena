@@ -1,6 +1,8 @@
 const path = require('node:path')
 const { app, BrowserWindow, ipcMain, Menu } = require('electron')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// Electron owns the visible window, so SDL has no focused SDL window.
+process.env.SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 let controller
 try {
   controller = require('@kmamal/sdl').controller
@@ -27,10 +29,10 @@ app.whenReady().then(() => {
   })
   ipcMain.on('fullscreen', toggleFullscreen)
   ipcMain.on('quit-game', () => app.quit())
-  window.loadFile('index.html')
-
   if (!controller) {
-    window.webContents.on("did-finish-load", () => window.webContents.send("controller-states", null))
+    window.webContents.on('did-finish-load', () => window.webContents.send('controller-states',
+      { available: false, connected: 0, states: [] }))
+    window.loadFile('index.html')
     return
   }
   const devices = new Map()
@@ -39,17 +41,19 @@ app.whenReady().then(() => {
     if (devices.has(device.id)) return
     try {
       const pad = controller.openDevice(device)
-      const entry = { pad, slot: null }
+      const entry = { pad, device, slot: null }
       devices.set(device.id, entry)
-      pad.on('buttonDown', () => {
-        if (entry.slot !== null) return
-        const taken = new Set(Array.from(devices.values(), other => other.slot))
-        entry.slot = [0, 1, 2, 3, 4].find(slot => !taken.has(slot)) ?? null
-      })
+      pad.on('buttonDown', () => activate(entry))
       pad.on('close', () => devices.delete(device.id))
     } catch (error) {
       console.error('Gamepad kunne ikke åbnes:', error.message)
     }
+  }
+
+  function activate(entry) {
+    if (entry.slot !== null) return
+    const taken = new Set(Array.from(devices.values(), other => other.slot))
+    entry.slot = [0, 1, 2, 3, 4].find(slot => !taken.has(slot)) ?? null
   }
 
   controller.on('deviceAdd', ({ device }) => connect(device))
@@ -65,18 +69,23 @@ app.whenReady().then(() => {
     }
   })
 
+  window.loadFile('index.html')
   const timer = setInterval(() => {
     if (!window.isFocused() || window.webContents.isLoading()) return
     const states = []
-    for (const { pad, slot } of devices.values()) {
-      if (slot === null || pad.closed) continue
+    for (const entry of devices.values()) {
+      const { pad, device } = entry
+      if (pad.closed) continue
       const axis = pad.axes
       const b = pad.buttons
-      states.push({ slot, x: axis.leftStickX, y: axis.leftStickY, active: true,
+      if (entry.slot === null && (Object.values(b).some(Boolean) ||
+          Math.hypot(axis.leftStickX, axis.leftStickY) > 0.6)) activate(entry)
+      if (entry.slot === null) continue
+      states.push({ slot: entry.slot, deviceName: device.name, x: axis.leftStickX, y: axis.leftStickY, active: true,
         right: b.dpadRight, down: b.dpadDown, left: b.dpadLeft, up: b.dpadUp,
         boost: b.a || axis.rightTrigger > 0.5, start: b.start, a: b.a, b: b.b, color: b.x, pattern: b.y, name: b.leftShoulder })
     }
-    window.webContents.send('controller-states', states)
+    window.webContents.send('controller-states', { available: true, connected: devices.size, states })
   }, 16)
   window.on('closed', () => clearInterval(timer))
 })

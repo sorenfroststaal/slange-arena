@@ -51,3 +51,9 @@ Fri 360°-styring er valgt fra start. Brug venstre analogpind til at sigte, elle
 - Lyd og vibration kan slås fra hver for sig. Vibration kræver en gamepad og en driver med støtte for det.
 
 Navne kan skrives direkte i spillerlisten. Med en controller åbner **LB/L1** dit eget skærmtastatur. Brug D-pad og A/kryds til bogstaverne, B/cirkel til at slette og Start til at gemme. Kampbeskeder og slutstatistik bruger de valgte navne.
+
+### Størrelser og controllerregistrering
+
+Under **Kampregler** kan slangernes og pillernes visuelle størrelse vælges hver for sig. Begge står på 100 % som standard. Kollisions- og opsamlingsafstandene følger de samme regler ved alle visuelle størrelser.
+
+**Controllerregistrering** står som standard på Automatisk. Spillet foretrækker SDL og kan bruge Electrons browserregistrering, når SDL ikke aktiverer en controller. Du kan også vælge en af metoderne manuelt i lobbyen. Tryk på en knap eller bevæg venstre stick, og se registreringsmetoden og controllernavnene under feltet. For 8BitDo Ultimate 2C Wireless angiver producenten 2,4 GHz-modtager eller USB-kabel til Windows.

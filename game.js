@@ -8,11 +8,15 @@ const keys = [
   ['Numpad6', 'Numpad2', 'Numpad4', 'Numpad8', 'Numpad0', 'Numpad · 0'],
   ['KeyN', 'KeyV', 'KeyC', 'KeyB', 'KeyX', 'BCVN · X']
 ]
-const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'wrap', 'rocks', 'feast', 'boost', 'gold', 'sound', 'vibration']
+const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'snake-scale', 'pellet-scale', 'controller-source', 'wrap', 'rocks', 'feast', 'boost', 'gold', 'sound', 'vibration']
 const pressed = new Set()
 let pads = new Map()
 let activePads = new Map()
 let useBrowserPads = !window.desktop
+let sdlAvailable = false
+let sdlConnected = 0
+let browserConnected = 0
+let previousSource = null
 const activatedBrowserPads = new Set()
 let previous = new Map()
 let match, paused, countdown, lastTime, scoreItems
@@ -77,21 +81,24 @@ function storeSettings() {
 $('lobby').addEventListener('change', storeSettings)
 
 function readBrowserPads() {
-  return Array.from(navigator.getGamepads?.() || []).flatMap(pad => {
+  const connected = Array.from(navigator.getGamepads?.() || []).filter(pad => pad?.connected)
+  browserConnected = connected.length
+  return connected.flatMap(pad => {
     if (!pad?.connected || pad.mapping !== 'standard') return []
     const b = index => pad.buttons[index]?.pressed || false
     if (pad.buttons.some(button => button.pressed) || pad.axes.some(axis => Math.abs(axis) > 0.55)) activatedBrowserPads.add(pad.index)
     return [{
-      slot: pad.index, x: pad.axes[0], y: pad.axes[1], right: b(15), down: b(13),
+      slot: pad.index, deviceName: pad.id, x: pad.axes[0], y: pad.axes[1], right: b(15), down: b(13),
       left: b(14), up: b(12), boost: b(0) || b(7), start: b(9), a: b(0), b: b(1), color: b(2), pattern: b(3), name: b(4),
       active: activatedBrowserPads.has(pad.index)
     }]
   })
 }
 
-window.desktop?.onPads(state => {
-  useBrowserPads = state === null
-  activePads = new Map((state || []).map(pad => [pad.slot, pad]))
+window.desktop?.onPads(({ available, connected, states }) => {
+  sdlAvailable = available
+  sdlConnected = connected
+  activePads = new Map(states.map(pad => [pad.slot, pad]))
 })
 window.addEventListener("gamepaddisconnected", ({ gamepad }) => activatedBrowserPads.delete(gamepad.index))
 
@@ -100,11 +107,31 @@ function pollPads() {
     previous.clear()
     return
   }
-  pads = useBrowserPads ? new Map(readBrowserPads().map(pad => [pad.slot, pad])) : activePads
+  const browserPads = new Map(readBrowserPads().map(pad => [pad.slot, pad]))
   if (!match) {
-    const joined = [...pads.values()].filter(p => p.active && p.slot < 5).map(p => p.slot + 1).sort((a, b) => a - b)
+    const preference = $('controller-source').value
+    const browserActive = [...browserPads.values()].some(pad => pad.active && pad.slot < 5)
+    useBrowserPads = preference === 'web' || (preference === 'auto' &&
+      (!sdlAvailable || (browserActive && (activePads.size === 0 || previousSource === 'web'))))
+    const source = useBrowserPads ? 'web' : 'sdl'
+    if (previousSource !== null && previousSource !== source) {
+      previous.clear()
+      readyPads.clear()
+      hostSlot = null
+      if (naming) closeNameEditor()
+    }
+    previousSource = source
+  }
+  pads = useBrowserPads ? browserPads : activePads
+  if (!match) {
+    const joined = [...pads.values()].filter(pad => pad.active && pad.slot < 5).sort((a, b) => a.slot - b.slot)
     $('assign-pads').disabled = joined.length === 0
-    const status = joined.length ? 'Aktive gamepads · ' + joined.join(', ') : 'Ingen aktive gamepads'
+    const sourceLabel = useBrowserPads ? 'Browser' : 'SDL'
+    const detected = useBrowserPads ? browserConnected : sdlConnected
+    const status = joined.length ? sourceLabel + ' · ' + joined.map(pad =>
+      (pad.slot + 1) + ': ' + (pad.deviceName || 'Gamepad')).join(' · ')
+      : !useBrowserPads && !sdlAvailable ? 'SDL er ikke tilgængelig. Vælg Automatisk eller Browserregistrering.'
+      : sourceLabel + ' · ' + detected + ' registreret, 0 aktive. Tryk på en knap eller bevæg venstre stick.'
     if ($('pads').textContent !== status) $('pads').textContent = status
   }
   if (match && !match.finished) {
@@ -220,7 +247,7 @@ function focusStep(elements, direction) {
 }
 
 function navigateLobby(up, down, left) {
-  const elements = [...$('lobby').querySelectorAll('#host-ready, .settings select, .settings input, .mutators input, footer button')]
+  const elements = [...$('lobby').querySelectorAll('#host-ready, #controller-source, .settings select, .settings input, .mutators input, footer button')]
     .filter(element => !element.hidden && !element.disabled)
   const selected = document.activeElement
   if (up || down || !elements.includes(selected)) focusStep(elements, up ? -1 : 1)
@@ -338,6 +365,7 @@ function startMatch() {
   }
   const width = Number($('size').value)
   const options = { width, height: Math.round(width * 9 / 16), mode: $('mode').value === 'series' ? 'survival' : $('mode').value, steering: $('steering').value,
+    snakeScale: Number($('snake-scale').value), pelletScale: Number($('pellet-scale').value),
     seconds: Number($('seconds').value), speed: Number($('speed').value),
     difficulty: $('difficulty').selectedIndex }
   for (const id of ['wrap', 'rocks', 'feast', 'boost', 'gold']) options[id] = $(id).checked
@@ -479,7 +507,7 @@ function paintSnake(snake, time) {
   const segment = segmentSprite(snake.color, snake.pattern)
   for (let i = body.length - 1; i > 0; i--) {
     const [x, y] = body[i]
-    const size = Math.min(1.13, 0.66 + (body.length - i) * 0.15)
+    const size = match.options.snakeScale * Math.min(1.13, 0.66 + (body.length - i) * 0.15)
     context.drawImage(segment, x + 0.5 - size / 2, y + 0.5 - size / 2, size, size)
   }
 
@@ -488,6 +516,7 @@ function paintSnake(snake, time) {
   context.save()
   context.translate(x + 0.5, y + 0.5)
   context.rotate(angle)
+  context.scale(match.options.snakeScale, match.options.snakeScale)
   if (snake.boosting) {
     for (let i = 1; i <= 3; i++) {
       dot(context, -0.49 - i * 0.21, Math.sin(time * 11 + i) * 0.15, 0.11 - i * 0.014,
@@ -541,14 +570,14 @@ function draw() {
   }
   for (const [x, y] of match.food.values()) {
     const color = pelletColors[((Math.round(x * 3 + y * 5) % pelletColors.length) + pelletColors.length) % pelletColors.length]
-    const radius = 0.245 + Math.sin(time * 4 + x + y) * 0.038
+    const radius = match.options.pelletScale * (0.245 + Math.sin(time * 4 + x + y) * 0.038)
     dot(context, x + 0.5, y + 0.5, radius + 0.12, color + '25')
     dot(context, x + 0.5, y + 0.5, radius, color)
     dot(context, x + 0.44, y + 0.43, radius * 0.29, '#fff9ec')
   }
   if (match.gold) {
     const { point: [x, y], time: remaining } = match.gold
-    const radius = remaining > 0 ? 0.57 + Math.sin(time * 12) * 0.09 : 0.48
+    const radius = (remaining > 0 ? 0.57 + Math.sin(time * 12) * 0.09 : 0.48) * match.options.pelletScale
     dot(context, x + 0.5, y + 0.5, radius + 0.27, '#ffe48845')
     if (remaining <= 0) dot(context, x + 0.5, y + 0.5, radius, '#ffca3b')
     context.strokeStyle = '#ffed95'
