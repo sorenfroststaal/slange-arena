@@ -1,0 +1,73 @@
+const path = require('node:path')
+const { app, BrowserWindow, ipcMain, Menu } = require('electron')
+let controller
+try {
+  controller = require('@kmamal/sdl').controller
+} catch (error) {
+  console.error('SDL-controller kunne ikke startes:', error.message)
+}
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
+  const window = new BrowserWindow({
+    title: 'Slange Arena',
+    fullscreen: true,
+    backgroundColor: '#081316',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs') }
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', event => event.preventDefault())
+  const toggleFullscreen = () => window.setFullScreen(!window.isFullScreen())
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11' && !input.isAutoRepeat) {
+      event.preventDefault()
+      toggleFullscreen()
+    }
+  })
+  ipcMain.on('fullscreen', toggleFullscreen)
+  ipcMain.on('quit-game', () => app.quit())
+  window.loadFile('index.html')
+
+  if (!controller) {
+    window.webContents.on("did-finish-load", () => window.webContents.send("controller-states", null))
+    return
+  }
+  const devices = new Map()
+
+  function connect(device) {
+    if (devices.has(device.id)) return
+    try {
+      const pad = controller.openDevice(device)
+      const entry = { pad, slot: null }
+      devices.set(device.id, entry)
+      pad.on('buttonDown', () => {
+        if (entry.slot !== null) return
+        const taken = new Set(Array.from(devices.values(), other => other.slot))
+        entry.slot = [0, 1, 2, 3, 4].find(slot => !taken.has(slot)) ?? null
+      })
+      pad.on('close', () => devices.delete(device.id))
+    } catch (error) {
+      console.error('Gamepad kunne ikke åbnes:', error.message)
+    }
+  }
+
+  controller.on('deviceAdd', ({ device }) => connect(device))
+  controller.devices.forEach(connect)
+
+  const timer = setInterval(() => {
+    if (!window.isFocused() || window.webContents.isLoading()) return
+    const states = []
+    for (const { pad, slot } of devices.values()) {
+      if (slot === null || pad.closed) continue
+      const axis = pad.axes
+      const b = pad.buttons
+      states.push({ slot, x: axis.leftStickX, y: axis.leftStickY, active: true,
+        right: b.dpadRight, down: b.dpadDown, left: b.dpadLeft, up: b.dpadUp,
+        boost: b.a || axis.rightTrigger > 0.5, start: b.start })
+    }
+    window.webContents.send('controller-states', states)
+  }, 16)
+  window.on('closed', () => clearInterval(timer))
+})
+
+app.on('window-all-closed', () => app.quit())
