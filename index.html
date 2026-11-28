@@ -4,10 +4,11 @@
 <main id="lobby">
 <header><h1>SLANGE<span>ARENA</span></h1><p>Lokalt slangespil for op til fem spillere</p></header>
 <div class="layout">
-<section><h2>Spillere</h2><div id="players"></div><p id="pads"></p><button id="assign-pads" disabled>Fordel gamepads</button><p>Tryk på en knap på hver gamepad, og vælg derefter, hvem der bruger den. Styr med venstre analogpind eller D-pad. Nederste knap eller højre trigger giver turbo.</p></section>
+<section><h2>Spillere</h2><div id="players"></div><p id="pads"></p><button id="assign-pads" disabled>Fordel gamepads</button><p>Tryk på en knap på hver gamepad, og vælg derefter, hvem der bruger den. Brug venstre stick til fri styring, eller brug D-pad eller tastatur. Nederste knap eller højre trigger giver turbo.</p></section>
 <section><h2>Kampregler</h2><div class="settings">
 <label>Bots <input id="bots" type="number" min="0" max="10" required value="3"></label>
 <label>Botniveau <select id="difficulty"><option>Let</option><option selected>Normal</option><option>Svær</option></select></label>
+<label>Styring <select id="steering"><option value="free" selected>Fri 360°</option><option value="grid">Klassisk 90°</option></select></label>
 <label>Kamptype <select id="mode"><option value="score">Flest point</option><option value="survival">Sidste slange</option></select></label>
 <label>Tid <select id="seconds"><option value="60">1 minut</option><option value="120" selected>2 minutter</option><option value="180">3 minutter</option><option value="300">5 minutter</option></select></label>
 <label>Tempo <select id="speed"><option value="0.16">Roligt</option><option value="0.11" selected>Normal</option><option value="0.08">Hurtigt</option></select></label>

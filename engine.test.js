@@ -126,3 +126,84 @@ test('holding a depleted turbo does not stutter between speeds', () => {
   match.tick(0.025, new Set([0]))
   assert(snake.boosting)
 })
+
+function placeFree(snake, x, y, angle) {
+  const parts = Array.from({ length: 5 }, (_, i) => ({
+    x: x - i * 0.68 * Math.cos(angle),
+    y: y - i * 0.68 * Math.sin(angle),
+    d: -i * 0.68
+  }))
+  Object.assign(snake, {
+    position: [x, y], body: parts.map(p => [p.x, p.y]), trail: parts.reverse(),
+    angle, targetAngle: angle, distance: 0
+  })
+}
+
+test('free steering follows an arbitrary analog angle and keeps body spacing', () => {
+  const match = createMatch({ ...options, steering: 'free' }, entrants.slice(0, 1))
+  const snake = match.snakes[0]
+  placeFree(snake, 14, 7, 0)
+  match.aim(snake, 0.39)
+  match.tick(0.7)
+  assert(Math.abs(snake.angle - 0.39) < 1e-9)
+  assert(snake.body[0][0] > 19 && snake.body[0][1] > 8)
+  for (let i = 1; i < snake.body.length; i++) {
+    const [x, y] = snake.body[i]
+    const [previousX, previousY] = snake.body[i - 1]
+    assert(Math.abs(Math.hypot(x - previousX, y - previousY) - 0.68) < 0.03)
+  }
+})
+
+test('free movement eats and grows while crossing a wrapped edge', () => {
+  const match = createMatch({ ...options, steering: 'free', wrap: true }, entrants.slice(0, 1))
+  const snake = match.snakes[0]
+  placeFree(snake, 31.25, 7, 0)
+  match.food.clear()
+  match.food.set('0,7', [0, 7])
+  match.tick(0.14)
+  assert(snake.alive)
+  assert.equal(snake.score, 1)
+  assert.equal(snake.body.length, 7)
+  assert(snake.body[0][0] < 1)
+})
+
+test('free heads collide simultaneously, even across the wrap seam', () => {
+  const match = createMatch({ ...options, steering: 'free', wrap: true, mode: 'survival' }, entrants.slice(0, 2))
+  placeFree(match.snakes[0], 30.75, 8, 0)
+  placeFree(match.snakes[1], 0.75, 8, Math.PI)
+  match.tick(0.1)
+  assert(match.finished)
+  assert.deepEqual(match.winners, [])
+  assert(match.snakes.every(snake => !snake.alive))
+})
+
+test('free combat awards the body owner a takedown and respawns at base length', () => {
+  const match = createMatch({ ...options, steering: 'free' }, entrants.slice(0, 2))
+  const [owner, victim] = match.snakes
+  placeFree(owner, 14, 9, 0)
+  placeFree(victim, 13.3, 7.8, Math.PI / 2)
+  victim.score = 5
+  match.food.clear()
+  match.tick(0.08)
+  assert(!victim.alive)
+  assert.equal(owner.eliminations, 1)
+  assert.equal(owner.score, 3)
+  match.tick(1.55)
+  assert(victim.alive)
+  assert.equal(victim.score, 5)
+  assert.equal(victim.length, 5)
+})
+
+test('five players and ten bots can play the free mode with rocks and food', () => {
+  let seed = 43
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+  const bots = Array.from({ length: 10 }, () => ({ bot: true }))
+  const match = createMatch({ ...options, steering: 'free', rocks: true, feast: true }, [...entrants, ...bots], random)
+  assert(match.snakes.every(snake => snake.alive))
+  for (let i = 0; i < 300; i++) match.tick(1 / 60)
+  assert(match.snakes.some(snake => snake.bot && snake.score > 0))
+  assert(match.snakes.flatMap(snake => snake.body).flat().every(Number.isFinite))
+})

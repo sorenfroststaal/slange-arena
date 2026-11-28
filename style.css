@@ -35,3 +35,14 @@ canvas{display:block;border:1px solid #416461}
 
 .score-item{display:inline-grid;gap:2px}
 .score-item progress{width:100%;min-width:48px;height:5px}
+
+:root{background:#141b39;color:#fff5ec;--green:#afff86}
+body{background:radial-gradient(ellipse at 12% 0%,#343065,transparent 60%),radial-gradient(ellipse at 100% 30%,#183e5c,transparent 58%),#141b39}
+h1{letter-spacing:-.065em;text-shadow:0 5px 0 #0d1537}
+h1 span{color:#afff86}
+section,#overlay>div{background:#202847;border-color:#667aaa67;box-shadow:0 12px 30px #0b142744}
+p{color:#c8cee6}
+input,select,button{background:#161e3b;border-color:#56658f}
+canvas{border-color:#889ed9;border-radius:14px;box-shadow:0 0 15px #75aaff66}
+#hud{padding:4px 12px;background:#202747;border-radius:12px}
+#clock{color:#ffdf86}

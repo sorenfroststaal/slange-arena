@@ -1,7 +1,7 @@
 {
   "name": "slange-arena",
   "productName": "Slange Arena",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Lokalt slangespil for op til fem spillere",
   "author": "Slange Arena contributors",
   "main": "desktop.cjs",

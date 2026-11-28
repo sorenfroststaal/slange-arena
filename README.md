@@ -38,3 +38,5 @@ npm start
 På Windows x64 bygger `npm run build:win` installationsfilen under `dist/`. En push af et versionstag som `v0.1.0` udgiver installationsfilen via GitHub Actions. `npm test` kører de automatiserede test af spillereglerne.
 
 Du kan åbne `index.html` lokalt for at prøve spillet med browserens gamepad-understøttelse. Desktopappen bruger [SDL via @kmamal/sdl](https://github.com/kmamal/node-sdl) til gamepads. De konkrete controllere, drivere og forbindelsestyper afgør, hvor mange Windows og SDL genkender samtidig. Spillets grafik og mekanik er skrevet til Slange Arena.
+
+Fri 360°-styring er valgt fra start. Brug venstre analogpind til at sigte, eller kombinér to retningstaster for at køre diagonalt. Slangen fortsætter i samme retning, når du slipper. Vælg **Klassisk 90°** under **Styring** for at spille med vinkelrette sving. Begge styringer kan bruges med begge kamptyper.
