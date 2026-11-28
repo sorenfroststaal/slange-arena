@@ -40,3 +40,12 @@ På Windows x64 bygger `npm run build:win` installationsfilen under `dist/`. En 
 Du kan åbne `index.html` lokalt for at prøve spillet med browserens gamepad-understøttelse. Desktopappen bruger [SDL via @kmamal/sdl](https://github.com/kmamal/node-sdl) til gamepads. De konkrete controllere, drivere og forbindelsestyper afgør, hvor mange Windows og SDL genkender samtidig. Spillets grafik og mekanik er skrevet til Slange Arena.
 
 Fri 360°-styring er valgt fra start. Brug venstre analogpind til at sigte, eller kombinér to retningstaster for at køre diagonalt. Slangen fortsætter i samme retning, når du slipper. Vælg **Klassisk 90°** under **Styring** for at spille med vinkelrette sving. Begge styringer kan bruges med begge kamptyper.
+
+## Controllerlobby og korte runder
+
+- Tryk **A/kryds** for at tilslutte dig og melde klar. Tryk igen for at skifte status. **X/firkant** skifter farve, **Y/trekant** skifter mønster, og **B/cirkel** fjerner klar-status.
+- Den første aktive controller er vært. Brug D-pad op/ned til at vælge en indstilling, venstre/højre til at ændre den og Start/Options til at starte. Værten kan navigere i pause- og resultatmenuerne med D-pad og A/kryds.
+- **Sidste slange · Bedst af 5** giver op til fem runder à 30 sekunder. Første til tre rundesejre vinder. En delt rundesejr giver ingen rundesejr. Efter fem runder afgør antallet af rundesejre serien, med delt sejr ved lighed.
+- I **Flest point** blinker slangen et sekund efter genoplivning og kan passere gennem andre slanger i den tid. Kanten og sten er stadig farlige.
+- Den valgfri **Guldpille** varsles i to sekunder og kan derefter samles i otte sekunder. Den giver fem point og fire kropsled.
+- Lyd og vibration kan slås fra hver for sig. Vibration kræver en gamepad og en driver med støtte for det.

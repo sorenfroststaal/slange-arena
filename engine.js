@@ -14,15 +14,16 @@
     const obstacles = new Set()
     const food = new Map()
     const snakes = entrants.map((entrant, index) => ({
-      ...entrant, index, score: 0, eliminations: 0, growth: 0, body: [], direction: 0,
+      ...entrant, index, score: 0, eliminations: 0, eaten: 0, longest: 0, shield: 0, growth: 0, body: [], direction: 0,
       queued: null, alive: false, respawn: 0, energy: 1, turboLocked: false, boosting: false, moves: 0
     }))
-    const match = { options, snakes, food, obstacles, time: options.seconds, finished: false, winners: [] }
+    const match = { options, snakes, food, obstacles, time: options.seconds, finished: false, winners: [], gold: null, events: [] }
     const area = width * height
     const foodTarget = Math.max(18, Math.round(area * 0.03)) + entrants.length
     let elapsed = 0
     const step = 1 / 120
     let refill = 0
+    let goldClock = 12
     const wrapAxis = (value, size) => ((value + 0.5) % size + size) % size - 0.5
     const canonical = (x, y) => options.wrap ? [wrapAxis(x, width), wrapAxis(y, height)] : [x, y]
     const gridKey = ([x, y]) => key(Math.round(x), Math.round(y))
@@ -67,7 +68,8 @@
         const lane = Array.from({ length: 7 }, (_, i) => [x + (2 - i) * dx, y + (2 - i) * dy])
         if (lane.some(p => blocked.has(key(...p)) || dangerous.has(key(...p)))) continue
         snake.body = lane.slice(2)
-        for (const p of lane) food.delete(key(...p))
+        const reserved = new Set(lane.map(gridKey))
+        for (const [id, foodPoint] of food) if (reserved.has(gridKey(foodPoint))) food.delete(id)
         Object.assign(snake, { alive: true, direction, queued: null, growth: 0, energy: 1, turboLocked: false, boosting: false, moves: 0 })
         if (free) {
           snake.angle = direction * Math.PI / 2
@@ -80,6 +82,7 @@
             ({ x: x - i * spacing * dx, y: y - i * spacing * dy, d: -i * spacing })).reverse()
           snake.body = snake.trail.map(point => [point.x, point.y]).reverse()
         }
+        snake.longest = Math.max(snake.longest, snake.body.length)
         return true
       }
       return false
@@ -88,12 +91,109 @@
     function replenish() {
       const blocked = occupied()
       const target = options.feast ? foodTarget * 2 : foodTarget
+      if (food.size >= target) return
+      const cells = new Set(Array.from(food.values(), gridKey))
+      const occupiedZones = new Map()
+      const zone = ([x, y]) => key(Math.floor(x / 8), Math.floor(y / 8))
+      for (const point of food.values()) occupiedZones.set(zone(point), (occupiedZones.get(zone(point)) || 0) + 1)
+      let cluster
+      let clusterLeft = 0
       for (let n = 0; food.size < target && n < area; n++) {
-        const x = Math.floor(random() * width)
-        const y = Math.floor(random() * height)
-        const id = key(x, y)
-        if (!blocked.has(id) && !food.has(id)) food.set(id, [x, y])
+        let point = [Math.floor(random() * width), Math.floor(random() * height)]
+        if (clusterLeft) {
+          point = [cluster[0] + Math.floor(random() * 5) - 2, cluster[1] + Math.floor(random() * 5) - 2]
+          clusterLeft--
+        } else if (random() < 0.16) {
+          cluster = point
+          clusterLeft = 4
+        } else {
+          const alternate = [Math.floor(random() * width), Math.floor(random() * height)]
+          if ((occupiedZones.get(zone(alternate)) || 0) < (occupiedZones.get(zone(point)) || 0)) point = alternate
+        }
+        const id = gridKey(point)
+        if (!cell(...point) || blocked.has(id) || cells.has(id) || (match.gold && id === gridKey(match.gold.point))) continue
+        const bucket = zone(point)
+        occupiedZones.set(bucket, (occupiedZones.get(bucket) || 0) + 1)
+        cells.add(id)
+        if (free) point = point.map(value => value + (random() - 0.5) * 0.78)
+        food.set(key(...point), point)
       }
+    }
+
+    function emit(event) {
+      match.events.push(event)
+      if (match.events.length > 80) match.events.shift()
+    }
+
+    function collect(snake, gold) {
+      snake.eaten++
+      snake.score += gold ? 5 : 1
+      emit({ type: gold ? 'gold' : 'eat', snake: snake.index })
+      if (gold) {
+        match.gold = null
+        goldClock = 12 + random() * 8
+      }
+      return gold ? 4 : 2
+    }
+
+    function updateGold(dt) {
+      if (!options.gold) return
+      if (match.gold) {
+        match.gold.time -= dt
+        if (match.gold.time <= -8) {
+          match.gold = null
+          goldClock = 12 + random() * 8
+        }
+        return
+      }
+      goldClock -= dt
+      if (goldClock > 0) return
+      const blocked = occupied()
+      for (const point of food.values()) blocked.add(gridKey(point))
+      const offset = Math.floor(random() * area)
+      for (let i = 0; i < area; i++) {
+        const position = (offset + i) % area
+        const point = [position % width, Math.floor(position / width)]
+        if (blocked.has(gridKey(point))) continue
+        match.gold = { point, time: 2 }
+        return
+      }
+      goldClock = 1
+    }
+
+    function eliminate(snake, cause, owner) {
+      if (owner && owner !== snake) {
+        owner.eliminations++
+        owner.score += eliminationPoints
+      }
+      emit({ type: 'out', snake: snake.index, cause, owner: owner?.index })
+      Object.assign(snake, { alive: false, boosting: false, respawn: respawnDelay, body: [] })
+    }
+
+    function proximityPenalty(snake, point) {
+      let nearest = 3
+      for (const other of snakes) {
+        if (other !== snake && other.alive && !other.shield) {
+          nearest = Math.min(nearest, distance(point, other.body[0]))
+        }
+      }
+      return (3 - nearest) * 1.4
+    }
+
+    function intercept(snake) {
+      let target
+      let nearest = 13
+      for (const other of snakes) {
+        if (!other.alive || other === snake || other.shield > 0) continue
+        const head = other.body[0]
+        const angle = free ? other.angle : other.direction * Math.PI / 2
+        const ahead = canonical(head[0] + Math.cos(angle) * 3, head[1] + Math.sin(angle) * 3)
+        const gap = distance(snake.body[0], ahead)
+        if (gap >= nearest || hitsWall(ahead)) continue
+        nearest = gap
+        target = ahead
+      }
+      return target
     }
 
     if (options.rocks) {
@@ -116,6 +216,13 @@
     function botTurn(snake, blocked) {
       const [x, y] = snake.body[0]
       const depth = [1, 3, 6][options.difficulty]
+      if (snake.decision > 0) {
+        const [dx, dy] = directions[snake.direction]
+        const next = cell(x + dx, y + dy)
+        if (next && !blocked.has(key(...next))) return
+      }
+      snake.decision = [0.25, 0.16, 0.21][options.difficulty]
+      const target = options.difficulty === 2 ? intercept(snake) : null
       const noise = [12, 4, 0.8][options.difficulty]
       let best = -Infinity
       let choice = snake.direction
@@ -136,7 +243,9 @@
             const ay = Math.abs(fy - first[1])
             return options.wrap ? Math.min(ax, width - ax) + Math.min(ay, height - ay) : ax + ay
           })
-          score = clear * 1.4 - Math.min(30, ...distances) * 0.8 + random() * noise
+          score = clear * (options.difficulty === 0 ? 0.65 : 1.4) - Math.min(30, ...distances) * 0.8 + random() * noise
+          if (options.difficulty === 1) score -= proximityPenalty(snake, first)
+          if (target) score -= distance(first, target) * 2
         }
         if (score > best) { best = score; choice = direction }
       }
@@ -147,7 +256,7 @@
       const blocked = occupied()
       const bodies = new Map()
       for (const snake of snakes) {
-        snake.body.forEach(point => bodies.set(key(...point), snake))
+        if (!snake.shield) snake.body.forEach(point => bodies.set(key(...point), snake))
       }
       const claims = new Map()
       const moves = movers.map(snake => {
@@ -158,42 +267,38 @@
         const [dx, dy] = directions[snake.direction]
         const point = cell(x + dx, y + dy)
         const id = point && key(...point)
-        if (id) claims.set(id, (claims.get(id) || 0) + 1)
-        return { snake, point, id, head: key(x, y), grows: snake.growth > 0 || food.has(id) }
+        if (id && !snake.shield) claims.set(id, (claims.get(id) || 0) + 1)
+        const gold = match.gold && match.gold.time <= 0 && id === gridKey(match.gold.point)
+        return { snake, point, id, gold, head: key(x, y), grows: snake.growth > 0 || food.has(id) || gold }
       })
-      const destinations = new Map(moves.map(move => [move.head, move.id]))
+      const destinations = new Map(moves.filter(move => !move.snake.shield).map(move => [move.head, move.id]))
       for (const { snake, grows } of moves) {
-        if (!grows && snake.body.length > 1) bodies.delete(key(...snake.body.at(-1)))
+        if (!snake.shield && !grows && snake.body.length > 1) {
+          const tail = key(...snake.body.at(-1))
+          if (bodies.get(tail) === snake) bodies.delete(tail)
+        }
       }
 
       const survivors = []
       const drops = []
       for (const move of moves) {
         const { snake, id, head } = move
-        const owner = bodies.get(id)
-        const headOn = claims.get(id) > 1 || destinations.get(id) === head
+        const owner = snake.shield ? null : bodies.get(id)
+        const headOn = !snake.shield && (claims.get(id) > 1 || destinations.get(id) === head)
         if (id && !headOn && !owner && !obstacles.has(id)) {
           survivors.push(move)
           continue
         }
-        if (!headOn && owner && owner !== snake) {
-          owner.eliminations++
-          owner.score += eliminationPoints
-        }
-        snake.alive = false
-        snake.boosting = false
-        snake.respawn = respawnDelay
         drops.push(...snake.body.filter((_point, index) => index % 3 === 0))
-        snake.body = []
+        eliminate(snake, headOn ? 'head' : !id ? 'wall' : owner ? 'body' : 'rock', headOn ? null : owner)
       }
-      for (const { snake, point, id } of survivors) {
+      for (const { snake, point, id, gold } of survivors) {
         snake.body.unshift(point)
-        if (food.delete(id)) {
-          snake.score++
-          snake.growth += 2
-        }
+        if (gold && match.gold) snake.growth += collect(snake, true)
+        else if (food.delete(id)) snake.growth += collect(snake, false)
         if (snake.growth > 0) snake.growth--
         else snake.body.pop()
+        snake.longest = Math.max(snake.longest, snake.body.length)
       }
       const occupiedAfterMove = occupied()
       for (const point of drops) {
@@ -218,6 +323,7 @@
           target = pellet
         }
       }
+      if (difficulty === 2) target = intercept(snake) ?? target
       let best = -Infinity
       for (const offset of [0, -0.42, 0.42, -0.85, 0.85, -1.45, 1.45]) {
         const angle = snake.angle + offset
@@ -230,14 +336,15 @@
           clearance++
           point = next
         }
-        const value = clearance * 2 - (target ? distance(point, target) : 0) * 0.8
-          - Math.abs(offset) * 0.48 + random() * [2.8, 1.1, 0.35][difficulty]
+        const safety = difficulty === 1 ? proximityPenalty(snake, point) : 0
+        const value = clearance * (difficulty === 0 ? 1.2 : 2) - (target ? distance(point, target) : 0) * 0.8
+          - Math.abs(offset) * 0.48 - safety + random() * [2.8, 1.1, 0.35][difficulty]
         if (value > best) {
           best = value
           aim(snake, angle)
         }
       }
-      snake.decision = [0.17, 0.11, 0.075][difficulty]
+      snake.decision = [0.23, 0.12, 0.20][difficulty]
     }
 
     function hitsWall([x, y]) {
@@ -253,6 +360,7 @@
       }
       for (const point of obstaclePoints) add(point, null, -1)
       for (const snake of snakes) {
+        if (snake.shield) continue
         snake.body.forEach((point, i) => {
           if (i > 0 || includeHeads) add(point, snake, i)
         })
@@ -302,7 +410,6 @@
       let previousArena
       for (const snake of ready) {
         if (snake.bot) {
-          snake.decision -= dt
           if (snake.decision <= 0) {
             previousArena ??= indexArena(obstaclePoints, true)
             freeBotTurn(snake, previousArena)
@@ -323,7 +430,7 @@
       const clashes = new Set()
       for (let i = 0; i < alive.length; i++) {
         for (let j = i + 1; j < alive.length; j++) {
-          if (distance(alive[i].body[0], alive[j].body[0]) < 0.86) {
+          if (!alive[i].shield && !alive[j].shield && distance(alive[i].body[0], alive[j].body[0]) < 0.86) {
             clashes.add(alive[i])
             clashes.add(alive[j])
           }
@@ -332,22 +439,22 @@
       const drops = []
       for (const snake of alive) {
         const head = snake.body[0]
-        const hit = contacts(head, arena).filter(contact => contact.owner !== snake || contact.segment >= 5)
+        const hit = contacts(head, arena).filter(contact => !contact.owner || (!snake.shield && (contact.owner !== snake || contact.segment >= 5)))
           .sort((a, b) => a.gap - b.gap)[0]
         if (clashes.has(snake) || hitsWall(head) || hit) {
-          if (!clashes.has(snake) && !hitsWall(head) && hit?.owner && hit.owner !== snake) {
-            hit.owner.eliminations++
-            hit.owner.score += eliminationPoints
-          }
+          const cause = clashes.has(snake) ? 'head' : hitsWall(head) ? 'wall' : hit?.owner ? 'body' : 'rock'
           drops.push(...snake.body.filter((_point, i) => i % 4 === 0))
-          Object.assign(snake, { alive: false, boosting: false, respawn: respawnDelay, body: [] })
+          eliminate(snake, cause, cause === 'body' ? hit.owner : null)
           continue
         }
+        if (match.gold && match.gold.time <= 0 && distance(head, match.gold.point) <= 0.69) {
+          snake.length += collect(snake, true)
+        }
+        snake.longest = Math.max(snake.longest, snake.body.length)
         for (const [id, point] of food) {
           if (distance(head, point) > 0.63) continue
           food.delete(id)
-          snake.score++
-          snake.length += 2
+          snake.length += collect(snake, false)
           break
         }
       }
@@ -368,15 +475,21 @@
 
     function advance(dt, boosts) {
       match.time = Math.max(0, match.time - dt)
+      updateGold(dt)
       const ready = []
       for (const snake of snakes) {
         if (!snake.alive) {
           snake.respawn = Math.max(0, snake.respawn - dt)
-          if (options.mode === 'score' && snake.respawn === 0 && !spawn(snake)) {
-            snake.respawn = 0.25
+          if (options.mode === 'score' && snake.respawn === 0) {
+            if (spawn(snake)) {
+              snake.shield = 1
+              emit({ type: 'respawn', snake: snake.index })
+            } else snake.respawn = 0.25
           }
           continue
         }
+        snake.shield = Math.max(0, snake.shield - dt)
+        snake.decision = Math.max(0, (snake.decision || 0) - dt)
         const wantsTurbo = options.boost && boosts.has(snake.index)
         if (!wantsTurbo) snake.turboLocked = false
         snake.boosting = wantsTurbo && !snake.turboLocked && snake.energy >= dt
@@ -418,7 +531,29 @@
     return Object.assign(match, { steer, aim, tick })
   }
 
-  const api = { createMatch, colors }
+  function createSeries(entrants) {
+    const wins = entrants.map(() => 0)
+    const totals = entrants.map(() => ({ eaten: 0, eliminations: 0, longest: 0 }))
+    return {
+      wins, totals, played: 0, finished: false, winners: [],
+      add(match) {
+        if (!match.finished || this.finished) return
+        this.played++
+        if (match.winners.length === 1) wins[match.winners[0].index]++
+        for (const snake of match.snakes) {
+          const total = totals[snake.index]
+          total.eaten += snake.eaten
+          total.eliminations += snake.eliminations
+          total.longest = Math.max(total.longest, snake.longest)
+        }
+        const high = Math.max(...wins)
+        this.finished = high >= 3 || this.played >= 5
+        if (this.finished && high > 0) this.winners = match.snakes.filter(snake => wins[snake.index] === high)
+      }
+    }
+  }
+
+  const api = { createMatch, createSeries, colors }
   if (typeof module !== 'undefined') module.exports = api
   else root.Arena = api
 })(globalThis)

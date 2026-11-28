@@ -207,3 +207,81 @@ test('five players and ten bots can play the free mode with rocks and food', () 
   assert(match.snakes.some(snake => snake.bot && snake.score > 0))
   assert(match.snakes.flatMap(snake => snake.body).flat().every(Number.isFinite))
 })
+
+test('free pellets use off-grid positions spread across the arena', () => {
+  let seed = 57
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+  const match = createMatch({ ...options, steering: 'free', feast: true, rocks: true }, entrants, random)
+  const points = [...match.food.values()]
+  assert(points.every(([x, y]) => !Number.isInteger(x) && !Number.isInteger(y)))
+  assert(points.every(([x, y]) => !match.obstacles.has(Math.round(x) + ',' + Math.round(y))))
+  assert(new Set(points.map(([x, y]) => Math.floor(x / 8) + ',' + Math.floor(y / 8))).size >= 8)
+})
+
+test('spawn protection lets both snakes pass through, then expires', () => {
+  for (const steering of ['grid', 'free']) {
+    const match = createMatch({ ...options, steering, wrap: true }, entrants.slice(0, 2))
+    const [one, two] = match.snakes
+    if (steering === 'free') {
+      placeFree(one, 9, 9, 0)
+      placeFree(two, 11, 9, Math.PI)
+    } else {
+      Object.assign(one, { body: [[9, 9], [8, 9]], direction: 0 })
+      Object.assign(two, { body: [[11, 9], [12, 9]], direction: 2 })
+    }
+    two.shield = 1
+    match.food.clear()
+    match.tick(0.11)
+    assert(one.alive && two.alive)
+    assert(match.events.every(event => event.type !== 'out'))
+    match.tick(0.91)
+    assert.equal(two.shield, 0)
+  }
+})
+
+test('gold is announced, then collectible for five points', () => {
+  const match = createMatch({ ...options, gold: true, wrap: true }, entrants.slice(0, 1), () => 0)
+  const [snake] = match.snakes
+  match.tick(12.1)
+  assert(match.gold.time > 0)
+  const [x, y] = match.gold.point
+  const previous = (x + options.width - 1) % options.width
+  function align() {
+    Object.assign(snake, { body: [[previous, y], [(previous + options.width - 1) % options.width, y]],
+      alive: true, direction: 0, growth: 0, moves: 0, queued: null })
+  }
+  align()
+  const old = snake.score
+  match.tick(0.1)
+  assert.equal(snake.score, old)
+  match.tick(2)
+  assert(match.gold.time <= 0)
+  align()
+  const before = snake.score
+  const eaten = snake.eaten
+  match.tick(0.1)
+  assert.equal(snake.score, before + 5)
+  assert.equal(snake.eaten, eaten + 1)
+  assert.equal(snake.growth, 3)
+  assert.equal(match.gold, null)
+  assert(match.events.some(event => event.type === 'gold'))
+})
+
+test('series ends at three wins or five rounds and aggregates awards', () => {
+  const { createSeries } = require('./engine')
+  const players = entrants.slice(0, 2).map((e, index) => ({ ...e, index, eaten: 2, eliminations: 1, longest: 9 }))
+  const result = winners => ({ finished: true, winners, snakes: players })
+  const sweep = createSeries(players)
+  for (let i = 0; i < 3; i++) sweep.add(result([players[0]]))
+  assert.equal(sweep.played, 3)
+  assert.deepEqual(sweep.winners, [players[0]])
+  assert.deepEqual(sweep.totals[0], { eaten: 6, eliminations: 3, longest: 9 })
+  const tied = createSeries(players)
+  for (const winners of [[players[0]], [players[1]], [], [players[0]], [players[1]]]) tied.add(result(winners))
+  assert(tied.finished)
+  assert.deepEqual(tied.wins, [2, 2])
+  assert.equal(tied.winners.length, 2)
+})

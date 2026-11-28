@@ -46,3 +46,13 @@ input,select,button{background:#161e3b;border-color:#56658f}
 canvas{border-color:#889ed9;border-radius:14px;box-shadow:0 0 15px #75aaff66}
 #hud{padding:4px 12px;background:#202747;border-radius:12px}
 #clock{color:#ffdf86}
+
+.row .ready-status{grid-column:2 / -1;font-size:.78rem;color:#b9e9ba}
+.row .ready-status:empty{display:none}
+#board{position:relative}
+#feed{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:1;margin:0;padding:6px 12px;border-radius:10px;background:#18213eeb;color:#fff8ea;text-align:center;pointer-events:none;max-width:85%}
+#round{white-space:nowrap;font-weight:650}
+#awards{display:grid;grid-template-columns:auto 1fr;text-align:left;gap:7px 16px;margin:20px 0}
+#awards dt{font-weight:700;color:#b2ff91}
+#awards dd{margin:0;overflow-wrap:anywhere}
+#overlay>div{max-width:min(820px,95vw)}

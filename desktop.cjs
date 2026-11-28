@@ -1,5 +1,6 @@
 const path = require('node:path')
 const { app, BrowserWindow, ipcMain, Menu } = require('electron')
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 let controller
 try {
   controller = require('@kmamal/sdl').controller
@@ -54,6 +55,16 @@ app.whenReady().then(() => {
   controller.on('deviceAdd', ({ device }) => connect(device))
   controller.devices.forEach(connect)
 
+  ipcMain.on('rumble', (event, slot) => {
+    if (event.sender !== window.webContents || !Number.isInteger(slot)) return
+    const entry = [...devices.values()].find(device => device.slot === slot)
+    try {
+      if (entry?.pad && !entry.pad.closed && entry.pad.hasRumble) entry.pad.rumble(0.38, 0.23, 150)
+    } catch {
+      // Some wireless controllers report rumble support but reject individual requests.
+    }
+  })
+
   const timer = setInterval(() => {
     if (!window.isFocused() || window.webContents.isLoading()) return
     const states = []
@@ -63,7 +74,7 @@ app.whenReady().then(() => {
       const b = pad.buttons
       states.push({ slot, x: axis.leftStickX, y: axis.leftStickY, active: true,
         right: b.dpadRight, down: b.dpadDown, left: b.dpadLeft, up: b.dpadUp,
-        boost: b.a || axis.rightTrigger > 0.5, start: b.start })
+        boost: b.a || axis.rightTrigger > 0.5, start: b.start, a: b.a, b: b.b, color: b.x, pattern: b.y })
     }
     window.webContents.send('controller-states', states)
   }, 16)

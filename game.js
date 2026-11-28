@@ -8,7 +8,7 @@ const keys = [
   ['Numpad6', 'Numpad2', 'Numpad4', 'Numpad8', 'Numpad0', 'Numpad · 0'],
   ['KeyN', 'KeyV', 'KeyC', 'KeyB', 'KeyX', 'BCVN · X']
 ]
-const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'wrap', 'rocks', 'feast', 'boost']
+const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'wrap', 'rocks', 'feast', 'boost', 'gold', 'sound', 'vibration']
 const pressed = new Set()
 let pads = new Map()
 let activePads = new Map()
@@ -17,6 +17,12 @@ const activatedBrowserPads = new Set()
 let previous = new Map()
 let match, paused, countdown, lastTime, scoreItems
 let missingPads = []
+let series, seriesOptions, seriesEntrants
+let hostSlot = null
+let audio
+let feedUntil = 0
+const readyPads = new Set()
+const respawnMarkers = new Map()
 const canvas = $('arena')
 const context = canvas.getContext('2d')
 let background
@@ -48,7 +54,10 @@ for (let i = 0; i < 5; i++) {
   for (let n = 0; n < 5; n++) input.add(new Option('Gamepad ' + (n + 1), String(n)))
   input.value = player.input ?? 'keyboard'
   $('players').append(row)
-  ui.push({ enabled, name, color, pattern, input })
+  const status = document.createElement('span')
+  status.className = 'ready-status'
+  row.append(status)
+  ui.push({ enabled, name, color, pattern, input, status })
 }
 
 for (const id of settings) {
@@ -72,7 +81,7 @@ function readBrowserPads() {
     if (pad.buttons.some(button => button.pressed) || pad.axes.some(axis => Math.abs(axis) > 0.55)) activatedBrowserPads.add(pad.index)
     return [{
       slot: pad.index, x: pad.axes[0], y: pad.axes[1], right: b(15), down: b(13),
-      left: b(14), up: b(12), boost: b(0) || b(7), start: b(9),
+      left: b(14), up: b(12), boost: b(0) || b(7), start: b(9), a: b(0), b: b(1), color: b(2), pattern: b(3),
       active: activatedBrowserPads.has(pad.index)
     }]
   })
@@ -108,19 +117,113 @@ function pollPads() {
       }
     }
   }
-  for (const pad of pads.values()) {
-    if (!pad.active || !pad.start || previous.get(pad.slot)) continue
+  const connected = [...pads.values()].filter(pad => pad.active && pad.slot < 5)
+  if (!connected.some(pad => pad.slot === hostSlot)) hostSlot = connected[0]?.slot ?? null
+  for (const pad of connected) {
+    const old = previous.get(pad.slot)
+    const hit = button => pad[button] && !old?.[button]
     if (!match) {
-      if (!ui.some(player => player.enabled.checked && player.input.value === String(pad.slot))) continue
-      startMatch()
-    } else {
-      if (!match.snakes.some(snake => snake.pad === pad.slot)) continue
-      if (match.finished) startMatch()
-      else togglePause()
-    }
-    break
+      if (hit('a')) {
+        unlockSound()
+        const selected = document.activeElement
+        if (pad.slot === hostSlot && selected?.closest('#host-ready, .settings, .mutators, footer') &&
+            selected.matches('button, input[type=checkbox]')) selected.click()
+        else joinOrReady(pad.slot)
+      }
+      const player = ui.find(row => row.enabled.checked && row.input.value === String(pad.slot))
+      if (player && hit('color')) {
+        const colors = [...Arena.colors, '#ff994d', '#ff8dd5', '#8af1c1']
+        player.color.value = colors[(colors.indexOf(player.color.value) + 1) % colors.length]
+        readyPads.delete(pad.slot)
+        storeSettings()
+      }
+      if (player && hit('pattern')) {
+        player.pattern.selectedIndex = (player.pattern.selectedIndex + 1) % player.pattern.options.length
+        readyPads.delete(pad.slot)
+        storeSettings()
+      }
+      if (hit('b')) {
+        readyPads.delete(pad.slot)
+        if (pad.slot === hostSlot) $('host-ready').focus()
+      }
+      if (pad.slot === hostSlot) {
+        if (hit('up') || hit('down') || hit('left') || hit('right')) {
+          navigateLobby(hit('up'), hit('down'), hit('left'))
+        }
+        if (hit('start')) {
+          unlockSound()
+          const waiting = ui.some(row => row.enabled.checked && row.input.value !== 'keyboard' &&
+            !readyPads.has(Number(row.input.value)))
+          if (waiting) $('error').textContent = 'Alle tilmeldte gamepads skal melde klar med A/kryds.'
+          else startMatch()
+        }
+      }
+    } else if (match.finished || paused) {
+      if (pad.slot === hostSlot) {
+        const buttons = [...$('overlay').querySelectorAll('button')].filter(button => !button.hidden && !button.disabled)
+        if (hit('left') || hit('right') || hit('up') || hit('down')) {
+          focusStep(buttons, hit('left') || hit('up') ? -1 : 1)
+        }
+        if (hit('a') && buttons.includes(document.activeElement)) document.activeElement.click()
+        else if (hit('start')) {
+          if (match.finished) $('rematch').click()
+          else togglePause()
+        } else if (hit('b')) {
+          if (match.finished) goBack()
+          else togglePause()
+        }
+      }
+    } else if (hit('start') && match.snakes.some(snake => snake.pad === pad.slot)) togglePause()
   }
-  previous = new Map([...pads].map(([slot, pad]) => [slot, pad.start]))
+  previous = new Map(connected.map(pad => [pad.slot, pad]))
+  if (!match) {
+    $('host-ready').hidden = hostSlot === null
+    for (const slot of readyPads) if (!pads.get(slot)?.active) readyPads.delete(slot)
+    for (const player of ui) {
+      const slot = Number(player.input.value)
+      const status = player.enabled.checked && player.input.value !== 'keyboard'
+        ? (slot === hostSlot ? 'Vært · ' : '') + (!pads.get(slot)?.active ? 'Afbrudt' : readyPads.has(slot) ? 'Klar' : 'Tryk A/kryds')
+        : ''
+      if (player.status.textContent !== status) player.status.textContent = status
+    }
+  }
+}
+
+function joinOrReady(slot) {
+  let player = ui.find(row => row.enabled.checked && row.input.value === String(slot))
+  if (!player) {
+    player = ui.find(row => !row.enabled.checked || row.input.value === 'keyboard')
+    if (!player) return
+    player.enabled.checked = true
+    player.input.value = String(slot)
+    readyPads.add(slot)
+    storeSettings()
+  } else if (!readyPads.delete(slot)) readyPads.add(slot)
+  $('error').textContent = ''
+}
+
+function focusStep(elements, direction) {
+  if (!elements.length) return
+  const index = elements.indexOf(document.activeElement)
+  const next = index < 0 ? (direction > 0 ? 0 : elements.length - 1)
+    : (index + direction + elements.length) % elements.length
+  elements[next].focus()
+}
+
+function navigateLobby(up, down, left) {
+  const elements = [...$('lobby').querySelectorAll('#host-ready, .settings select, .settings input, .mutators input, footer button')]
+    .filter(element => !element.hidden && !element.disabled)
+  const selected = document.activeElement
+  if (up || down || !elements.includes(selected)) focusStep(elements, up ? -1 : 1)
+  else if (selected.matches('select, input[type=number]')) {
+    const direction = left ? -1 : 1
+    if (selected.matches('select')) {
+      selected.selectedIndex = (selected.selectedIndex + direction + selected.length) % selected.length
+    } else if (left) selected.stepDown()
+    else selected.stepUp()
+    selected.dispatchEvent(new Event('change', { bubbles: true }))
+  } else if (selected.matches('input[type=checkbox]')) selected.click()
+  else focusStep(elements, left ? -1 : 1)
 }
 
 function setFullscreen() {
@@ -130,9 +233,10 @@ function setFullscreen() {
 }
 
 function startMatch() {
+  unlockSound()
   if (!$('bots').reportValidity()) return
   const entrants = ui.flatMap((player, index) => player.enabled.checked ? [{
-    name: player.name.value.trim() || 'Spiller ' + (index + 1),
+    playerNumber: index + 1, name: player.name.value.trim() || 'Spiller ' + (index + 1),
     color: player.color.value, pattern: player.pattern.value,
     keys: keys[index], pad: player.input.value === 'keyboard' ? null : Number(player.input.value)
   }] : [])
@@ -141,7 +245,7 @@ function startMatch() {
   const error = entrants.length === 0 ? 'Vælg mindst én lokal spiller.'
     : new Set(ids).size !== ids.length ? 'Hver spiller skal have sin egen gamepad.'
     : ids.some(id => !pads.get(id)?.active) ? 'Aktivér hver valgt gamepad med et knaptryk.'
-    : $('mode').value === 'survival' && entrants.length + botCount < 2 ? 'Sidste slange kræver mindst to deltagere.'
+    : $('mode').value !== 'score' && entrants.length + botCount < 2 ? 'Sidste slange kræver mindst to deltagere.'
     : ''
   $('error').textContent = error
   if (error) {
@@ -152,12 +256,26 @@ function startMatch() {
     entrants.push({ bot: true, name: 'Bot ' + (i + 1), color: botColors[i % botColors.length], pattern: patterns[(i + 1) % patterns.length] })
   }
   const width = Number($('size').value)
-  const options = { width, height: Math.round(width * 9 / 16), mode: $('mode').value, steering: $('steering').value,
+  const options = { width, height: Math.round(width * 9 / 16), mode: $('mode').value === 'series' ? 'survival' : $('mode').value, steering: $('steering').value,
     seconds: Number($('seconds').value), speed: Number($('speed').value),
     difficulty: $('difficulty').selectedIndex }
-  for (const id of ['wrap', 'rocks', 'feast', 'boost']) options[id] = $(id).checked
+  for (const id of ['wrap', 'rocks', 'feast', 'boost', 'gold']) options[id] = $(id).checked
   storeSettings()
-  match = Arena.createMatch(options, entrants)
+  series = $('mode').value === 'series' ? Arena.createSeries(entrants) : null
+  if (series) options.seconds = 30
+  seriesOptions = options
+  seriesEntrants = entrants
+  startRound()
+}
+
+function startRound() {
+  match = Arena.createMatch(seriesOptions, seriesEntrants)
+  $('round').hidden = !series
+  if (series) $('round').textContent = 'Runde ' + (series.played + 1) + ' / 5'
+  $('feed').hidden = true
+  $('awards').hidden = true
+  feedUntil = 0
+  respawnMarkers.clear()
   effects.length = 0
   previousHeads.clear()
   segmentSprites.clear()
@@ -174,7 +292,7 @@ function startMatch() {
     label.style.color = snake.color
     span.append(label)
     let meter
-    if (options.boost && !snake.bot) {
+    if (match.options.boost && !snake.bot) {
       meter = document.createElement('progress')
       meter.max = 1
       meter.value = 1
@@ -194,6 +312,7 @@ function startMatch() {
 
 function goBack() {
   match = null
+  series = null
   $('game').hidden = true
   $('lobby').hidden = false
   $('start').focus()
@@ -340,11 +459,30 @@ function draw() {
     context.fillRect(x + 0.24, y + 0.21, 0.45, 0.09)
   }
   for (const [x, y] of match.food.values()) {
-    const color = pelletColors[(x * 3 + y * 5) % pelletColors.length]
+    const color = pelletColors[((Math.round(x * 3 + y * 5) % pelletColors.length) + pelletColors.length) % pelletColors.length]
     const radius = 0.245 + Math.sin(time * 4 + x + y) * 0.038
     dot(context, x + 0.5, y + 0.5, radius + 0.12, color + '25')
     dot(context, x + 0.5, y + 0.5, radius, color)
     dot(context, x + 0.44, y + 0.43, radius * 0.29, '#fff9ec')
+  }
+  if (match.gold) {
+    const { point: [x, y], time: remaining } = match.gold
+    const radius = remaining > 0 ? 0.57 + Math.sin(time * 12) * 0.09 : 0.48
+    dot(context, x + 0.5, y + 0.5, radius + 0.27, '#ffe48845')
+    if (remaining <= 0) dot(context, x + 0.5, y + 0.5, radius, '#ffca3b')
+    context.strokeStyle = '#ffed95'
+    context.lineWidth = 0.10
+    context.beginPath()
+    context.arc(x + 0.5, y + 0.5, radius, 0, Math.PI * 2)
+    context.stroke()
+    context.fillStyle = remaining > 0 ? '#fff0a2' : '#6a3913'
+    context.font = 'bold 0.55px system-ui'
+    context.textAlign = 'center'
+    context.fillText(remaining > 0 ? Math.ceil(remaining) : '+5', x + 0.5, y + 0.69)
+  }
+  if (feedUntil && time > feedUntil) {
+    $('feed').hidden = true
+    feedUntil = 0
   }
   for (const snake of match.snakes) {
     const head = snake.body[0]
@@ -353,11 +491,22 @@ function draw() {
       effects.push({ point: previousHeads.get(snake.index), color: snake.color, time })
       previousHeads.delete(snake.index)
     }
+    if (snake.shield > 0) context.globalAlpha = Math.sin(time * 23) > 0 ? 0.48 : 0.85
     paintSnake(snake, time)
+    context.globalAlpha = 1
+    if (head && snake.playerNumber && (countdown > 0 || (respawnMarkers.get(snake.index) || 0) > time)) {
+      const [x, y] = head
+      const markerY = Math.max(0.85, y - 0.8)
+      dot(context, x + 0.5, markerY, 0.55, snake.color)
+      context.font = 'bold 0.73px system-ui'
+      context.fillStyle = '#17203b'
+      context.textAlign = 'center'
+      context.fillText(snake.playerNumber, x + 0.5, markerY + 0.25)
+    }
     const item = scoreItems[snake.index]
     const status = snake.alive ? '' : match.options.mode === 'score' && !match.finished
       ? ' · tilbage om ' + Math.max(1, Math.ceil(snake.respawn)) + ' s' : ' · ude'
-    const label = snake.name + ' ' + snake.score
+    const label = snake.name + ' ' + snake.score + (series ? ' · ' + series.wins[snake.index] + ' vundne' : '')
       + (snake.eliminations ? ' · ' + snake.eliminations + ' slået ud' : '') + status
     if (item.label.textContent !== label) item.label.textContent = label
     if (item.meter && item.meter.value !== snake.energy) item.meter.value = snake.energy
@@ -425,12 +574,98 @@ function readInputs() {
   return boosts
 }
 
+function unlockSound() {
+  if (!$('sound').checked || !window.AudioContext) return
+  try {
+    audio ??= new AudioContext()
+    if (audio.state === 'suspended') audio.resume().catch(() => {})
+  } catch {}
+}
+
+function tone(type) {
+  if (!$('sound').checked || audio?.state !== 'running') return
+  const notes = { eat: [600, 960, 0.065, 0.032], gold: [640, 1300, 0.18, 0.065], out: [190, 78, 0.19, 0.075] }
+  const [start, end, length, volume] = notes[type]
+  const now = audio.currentTime
+  const oscillator = audio.createOscillator()
+  const gain = audio.createGain()
+  oscillator.frequency.setValueAtTime(start, now)
+  oscillator.frequency.exponentialRampToValueAtTime(end, now + length)
+  gain.gain.setValueAtTime(volume, now)
+  gain.gain.exponentialRampToValueAtTime(0.001, now + length)
+  oscillator.connect(gain).connect(audio.destination)
+  oscillator.start(now)
+  oscillator.stop(now + length)
+}
+
+function reactToEvents() {
+  let sound
+  const messages = []
+  for (const event of match.events.splice(0)) {
+    const snake = match.snakes[event.snake]
+    if (event.type === 'respawn') {
+      respawnMarkers.set(snake.index, performance.now() / 1000 + 1.35)
+      continue
+    }
+    if (event.type === 'out') {
+      const message = {
+        head: 'frontalkollision', wall: 'ramte kanten', rock: 'ramte en sten',
+        body: event.owner === snake.index ? 'ramte sig selv' : 'ramte ' + match.snakes[event.owner]?.name
+      }
+      messages.push(snake.name + ' · ' + message[event.cause])
+      if (!snake.bot) {
+        sound = 'out'
+        if ($('vibration').checked && snake.pad != null) {
+          if (useBrowserPads) {
+            navigator.getGamepads?.()[snake.pad]?.vibrationActuator?.playEffect('dual-rumble', {
+              duration: 150, strongMagnitude: 0.38, weakMagnitude: 0.23
+            })?.catch(() => {})
+          } else window.desktop?.rumble(snake.pad)
+        }
+      }
+    } else if (event.type === 'gold') {
+      messages.push(snake.name + ' tog guldpillen · +5')
+      if (sound !== 'out') sound = 'gold'
+    } else if (!snake.bot && !sound) sound = 'eat'
+  }
+  if (sound) tone(sound)
+  if (messages.length) {
+    $('feed').textContent = messages.slice(-3).join('  /  ')
+    $('feed').hidden = false
+    feedUntil = performance.now() / 1000 + 2.5
+  }
+}
+
+function showAwards() {
+  const awards = $('awards')
+  awards.replaceChildren()
+  const totals = series?.totals ?? match.snakes
+  for (const [label, field, unit] of [['Flest piller', 'eaten', 'piller'],
+    ['Flest slået ud', 'eliminations', 'slået ud'], ['Længste slange', 'longest', 'led']]) {
+    const best = Math.max(...totals.map(player => player[field]))
+    const names = match.snakes.filter(snake => totals[snake.index][field] === best).map(snake => snake.name)
+    const title = document.createElement('dt')
+    const value = document.createElement('dd')
+    title.textContent = label
+    value.textContent = best > 0 ? names.join(', ') + ' · ' + best + ' ' + unit : 'Ingen endnu'
+    awards.append(title, value)
+  }
+  awards.hidden = false
+}
+
 function showOverlay() {
-  const winners = match.winners.map(s => s.name).join(' og ')
-  $('result').textContent = !match.finished ? 'Pause'
-    : !winners ? 'Uafgjort' : match.winners.length > 1 ? 'Delt sejr' : 'Kampvinder'
-  if (match.finished) $('detail').textContent = winners
-  else updatePauseDetail()
+  const advancing = series && !series.finished && match.finished
+  const winningSnakes = series?.finished ? series.winners : match.winners
+  const winners = winningSnakes.map(s => s.name).join(' og ')
+  $('result').textContent = !match.finished ? 'Pause' : advancing ? 'Runde ' + series.played + ' slut'
+    : !winners ? 'Uafgjort' : winningSnakes.length > 1 ? 'Delt sejr' : series ? 'Serievinder' : 'Kampvinder'
+  if (match.finished) {
+    $('detail').textContent = (winners || 'Uafgjort') + (series ? ' · ' + series.wins.map((wins, i) =>
+      match.snakes[i].name + ' ' + wins).join(' / ') : '')
+    $('rematch').disabled = false
+    $('rematch').textContent = advancing ? 'Næste runde' : 'Spil igen'
+    showAwards()
+  } else updatePauseDetail()
   $('resume').hidden = match.finished
   $('overlay').hidden = false
   $(match.finished ? 'rematch' : missingPads.length ? 'back' : 'resume').focus()
@@ -463,7 +698,11 @@ function frame(now) {
     lastTime = now
     const boosts = readInputs()
     if (countdown > 0) countdown -= dt
-    else match.tick(dt, boosts)
+    else {
+      match.tick(dt, boosts)
+      reactToEvents()
+      if (match.finished && series) series.add(match)
+    }
     draw()
     if (match.finished) showOverlay()
   }
@@ -496,13 +735,27 @@ $('assign-pads').onclick = () => {
 function describeRules() {
   $('rules').textContent = 'Spis piller for at vokse (+1). Får du en anden til at ramme din krop, får du +3. '
     + ($('mode').value === 'score' ? 'Du kommer tilbage som lille efter ca. 1,5 sekunder.' : 'Sidste slange i live vinder. Ved tidens udløb afgør point det blandt de overlevende.')
+    + ($('mode').value === 'series' ? ' Op til fem runder à 30 s. Først til tre rundesejre vinder.' : '')
+  $('seconds').disabled = $('mode').value === 'series'
 }
 $('mode').addEventListener('change', describeRules)
+window.addEventListener('pointerdown', unlockSound)
+window.addEventListener('keydown', unlockSound)
 describeRules()
+$('host-ready').onclick = () => { if (hostSlot !== null) joinOrReady(hostSlot) }
 $('fullscreen').onclick = setFullscreen
 $('start').onclick = startMatch
 $('back').onclick = goBack
-$('rematch').onclick = startMatch
+$('rematch').onclick = () => {
+  if (series && !series.finished) {
+    const missing = seriesEntrants.some(player => player.pad != null && !pads.get(player.pad)?.active)
+    if (missing) {
+      $('detail').textContent = 'Genforbind alle tilmeldte gamepads og prøv igen.'
+      return
+    }
+    startRound()
+  } else startMatch()
+}
 $('resume').onclick = $('pause').onclick = togglePause
 requestAnimationFrame(frame)
 if (window.desktop) {
