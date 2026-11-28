@@ -16,6 +16,7 @@ let useBrowserPads = !window.desktop
 const activatedBrowserPads = new Set()
 let previous = new Map()
 let match, paused, countdown, lastTime, scoreItems
+let missingPads = []
 const canvas = $('arena')
 const context = canvas.getContext('2d')
 let background
@@ -85,16 +86,30 @@ function pollPads() {
   }
   pads = useBrowserPads ? new Map(readBrowserPads().map(pad => [pad.slot, pad])) : activePads
   if (!match) {
-    const joined = [...pads.values()].filter(p => p.active).map(p => p.slot + 1).sort((a, b) => a - b)
+    const joined = [...pads.values()].filter(p => p.active && p.slot < 5).map(p => p.slot + 1).sort((a, b) => a - b)
     $('assign-pads').disabled = joined.length === 0
     const status = joined.length ? 'Aktive gamepads · ' + joined.join(', ') : 'Ingen aktive gamepads'
     if ($('pads').textContent !== status) $('pads').textContent = status
   }
+  if (match && !match.finished) {
+    const missing = match.snakes.filter(snake => snake.pad != null && !pads.get(snake.pad)?.active)
+    if (missing.map(s => s.index).join() !== missingPads.map(s => s.index).join()) {
+      missingPads = missing
+      if (missing.length && !paused) {
+        paused = true
+        showOverlay()
+      } else if (paused) {
+        updatePauseDetail()
+      }
+    }
+  }
   for (const pad of pads.values()) {
-    if (!pad.start || previous.get(pad.slot)) continue
+    if (!pad.active || !pad.start || previous.get(pad.slot)) continue
     if (!match) {
-      if (ui.some(player => player.enabled.checked && player.input.value === String(pad.slot))) startMatch()
-    } else if (match.snakes.some(snake => snake.pad === pad.slot)) {
+      if (!ui.some(player => player.enabled.checked && player.input.value === String(pad.slot))) continue
+      startMatch()
+    } else {
+      if (!match.snakes.some(snake => snake.pad === pad.slot)) continue
       if (match.finished) startMatch()
       else togglePause()
     }
@@ -139,14 +154,28 @@ function startMatch() {
   storeSettings()
   match = Arena.createMatch(options, entrants)
   paused = false
+  missingPads = []
+  pressed.clear()
   countdown = 3
   lastTime = performance.now()
   $('scores').replaceChildren()
   scoreItems = match.snakes.map(snake => {
     const span = document.createElement('span')
-    span.style.color = snake.color
+    span.className = 'score-item'
+    const label = document.createElement('span')
+    label.style.color = snake.color
+    span.append(label)
+    let meter
+    if (options.boost && !snake.bot) {
+      meter = document.createElement('progress')
+      meter.max = 1
+      meter.value = 1
+      meter.style.accentColor = snake.color
+      meter.setAttribute('aria-label', 'Turbo for ' + snake.name)
+      span.append(meter)
+    }
     $('scores').append(span)
-    return span
+    return { label, meter }
   })
   $('overlay').hidden = true
   $('lobby').hidden = true
@@ -204,11 +233,12 @@ function draw() {
     context.fillRect(x + 0.12, y + 0.12, 0.76, 0.76)
   }
   for (const [x, y] of match.food.values()) {
-    disc(x + 0.5, y + 0.5, 0.28, '#f7b07c')
-    disc(x + 0.43, y + 0.43, 0.10, '#ffead3')
+    disc(x + 0.5, y + 0.5, 0.35, '#ffb65c')
+    disc(x + 0.43, y + 0.43, 0.13, '#fff1cc')
   }
   for (const snake of match.snakes) {
     snake.body.forEach(([x, y], i) => {
+      if (i === 0 && snake.boosting) disc(x + 0.5, y + 0.5, 0.57, '#ffffff')
       disc(x + 0.5, y + 0.5, i ? 0.47 : 0.5, snake.color)
       if (i === 0) {
         const [dx, dy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][snake.direction]
@@ -221,8 +251,13 @@ function draw() {
         disc(x + 0.5, y + 0.5, snake.pattern === 'Skæl' ? 0.29 : 0.14, '#071e2477')
       }
     })
-    const label = snake.name + ' ' + snake.score + (snake.alive ? '' : ' ×')
-    if (scoreItems[snake.index].textContent !== label) scoreItems[snake.index].textContent = label
+    const item = scoreItems[snake.index]
+    const status = snake.alive ? '' : match.options.mode === 'score' && !match.finished
+      ? ' · tilbage om ' + Math.max(1, Math.ceil(snake.respawn)) + ' s' : ' · ude'
+    const label = snake.name + ' ' + snake.score
+      + (snake.eliminations ? ' · ' + snake.eliminations + ' slået ud' : '') + status
+    if (item.label.textContent !== label) item.label.textContent = label
+    if (item.meter && item.meter.value !== snake.energy) item.meter.value = snake.energy
   }
   const seconds = Math.ceil(match.time)
   $('clock').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -234,13 +269,19 @@ function draw() {
   }
 }
 
-function readDirection(pad) {
-  if (pad.right) return 0
-  if (pad.down) return 1
-  if (pad.left) return 2
-  if (pad.up) return 3
-  if (Math.max(Math.abs(pad.x), Math.abs(pad.y)) < 0.5) return -1
-  return Math.abs(pad.x) >= Math.abs(pad.y) ? (pad.x > 0 ? 0 : 2) : (pad.y > 0 ? 1 : 3)
+function readDirection(pad, direction) {
+  const opposite = (direction + 2) % 4
+  const buttons = [pad.right, pad.down, pad.left, pad.up]
+  if (buttons.some(Boolean)) return buttons.findIndex((held, index) => held && index !== opposite)
+  const x = Math.abs(pad.x)
+  const y = Math.abs(pad.y)
+  if (Math.max(x, y) < 0.45) return -1
+  const horizontal = pad.x > 0 ? 0 : 2
+  const vertical = pad.y > 0 ? 1 : 3
+  const [primary, secondary] = x >= y ? [horizontal, vertical] : [vertical, horizontal]
+  if (Math.min(x, y) >= 0.45 && Math.abs(x - y) < 0.18 &&
+      primary === opposite) return secondary
+  return primary
 }
 
 function readInputs() {
@@ -249,7 +290,9 @@ function readInputs() {
     if (snake.bot) continue
     const pad = pads.get(snake.pad)
     if (snake.pad !== null && !pad?.active) continue
-    const direction = pad ? readDirection(pad) : snake.keys.slice(0, 4).findIndex(code => pressed.has(code))
+    const direction = pad ? readDirection(pad, snake.direction)
+      : [...pressed].reverse().map(code => snake.keys.indexOf(code)).find(index =>
+        index >= 0 && index < 4 && index !== (snake.direction + 2) % 4) ?? -1
     if (direction >= 0) match.steer(snake, direction)
     if (pad ? pad.boost : pressed.has(snake.keys[4])) boosts.add(snake.index)
   }
@@ -260,20 +303,30 @@ function showOverlay() {
   const winners = match.winners.map(s => s.name).join(' og ')
   $('result').textContent = !match.finished ? 'Pause'
     : !winners ? 'Uafgjort' : match.winners.length > 1 ? 'Delt sejr' : 'Kampvinder'
-  $('detail').textContent = match.finished ? winners : 'Tryk Start på din gamepad eller Esc for at fortsætte.'
+  if (match.finished) $('detail').textContent = winners
+  else updatePauseDetail()
   $('resume').hidden = match.finished
   $('overlay').hidden = false
-  $(match.finished ? 'rematch' : 'resume').focus()
+  $(match.finished ? 'rematch' : missingPads.length ? 'back' : 'resume').focus()
+}
+
+function updatePauseDetail() {
+  $('resume').disabled = missingPads.length > 0
+  $('rematch').disabled = missingPads.length > 0
+  $('detail').textContent = missingPads.length
+    ? 'Genforbind gamepad til ' + missingPads.map(s => s.name).join(', ') + ', og tryk på en knap.'
+    : 'Tryk Start på din gamepad eller Esc for at fortsætte.'
 }
 
 function togglePause() {
-  if (!match || match.finished) return
+  if (!match || match.finished || (paused && missingPads.length)) return
   paused = !paused
   if (paused) showOverlay()
   else {
     $('overlay').hidden = true
     $('pause').focus()
     lastTime = performance.now()
+    countdown = Math.max(countdown, 1)
   }
 }
 
@@ -282,8 +335,9 @@ function frame(now) {
   if (match && !paused && !match.finished) {
     const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000))
     lastTime = now
+    const boosts = readInputs()
     if (countdown > 0) countdown -= dt
-    else match.tick(dt, readInputs())
+    else match.tick(dt, boosts)
     draw()
     if (match.finished) showOverlay()
   }
@@ -313,6 +367,12 @@ $('assign-pads').onclick = () => {
   }
   storeSettings()
 }
+function describeRules() {
+  $('rules').textContent = 'Spis piller for at vokse (+1). Får du en anden til at ramme din krop, får du +3. '
+    + ($('mode').value === 'score' ? 'Du kommer tilbage som lille efter ca. 1,5 sekunder.' : 'Sidste slange i live vinder. Ved tidens udløb afgør point det blandt de overlevende.')
+}
+$('mode').addEventListener('change', describeRules)
+describeRules()
 $('fullscreen').onclick = setFullscreen
 $('start').onclick = startMatch
 $('back').onclick = goBack

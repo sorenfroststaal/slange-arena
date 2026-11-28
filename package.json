@@ -1,7 +1,7 @@
 {
   "name": "slange-arena",
   "productName": "Slange Arena",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lokalt slangespil for op til fem spillere",
   "author": "Slange Arena contributors",
   "main": "desktop.cjs",
@@ -10,13 +10,28 @@
     "test": "node --test",
     "build:win": "electron-builder --win nsis --x64 --publish never"
   },
-  "dependencies": {"@kmamal/sdl": "0.11.13"},
-  "devDependencies": {"electron": "42.4.0", "electron-builder": "26.0.12"},
+  "dependencies": {
+    "@kmamal/sdl": "0.11.13"
+  },
+  "devDependencies": {
+    "electron": "42.4.0",
+    "electron-builder": "26.0.12"
+  },
   "build": {
     "appId": "dk.slange.arena",
     "artifactName": "Slange-Arena-Setup.${ext}",
     "npmRebuild": false,
-    "asarUnpack": ["node_modules/@kmamal/sdl/**/*"],
-    "files": ["index.html", "style.css", "engine.js", "game.js", "desktop.cjs", "preload.cjs", "package.json"]
+    "asarUnpack": [
+      "node_modules/@kmamal/sdl/**/*"
+    ],
+    "files": [
+      "index.html",
+      "style.css",
+      "engine.js",
+      "game.js",
+      "desktop.cjs",
+      "preload.cjs",
+      "package.json"
+    ]
   }
 }

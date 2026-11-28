@@ -1,6 +1,8 @@
 (function (root) {
   const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]]
   const key = (x, y) => x + ',' + y
+  const respawnDelay = 1.5
+  const eliminationPoints = 3
   const colors = ['#bafd68', '#5ce4ff', '#ff829a', '#ffd16a', '#b99eff']
 
   function createMatch(options, entrants, random = Math.random) {
@@ -8,11 +10,14 @@
     const obstacles = new Set()
     const food = new Map()
     const snakes = entrants.map((entrant, index) => ({
-      ...entrant, index, score: 0, growth: 0, body: [], direction: 0,
-      queued: null, alive: false, respawn: 0, energy: 1, moves: 0
+      ...entrant, index, score: 0, eliminations: 0, growth: 0, body: [], direction: 0,
+      queued: null, alive: false, respawn: 0, energy: 1, turboLocked: false, boosting: false, moves: 0
     }))
     const match = { options, snakes, food, obstacles, time: options.seconds, finished: false, winners: [] }
     const area = width * height
+    const foodTarget = Math.max(18, Math.round(area * 0.03)) + entrants.length
+    let elapsed = 0
+    const step = 1 / 120
 
     function cell(x, y) {
       if (options.wrap) return [(x + width) % width, (y + height) % height]
@@ -26,18 +31,25 @@
     function spawn(snake) {
       const blocked = occupied()
       const origin = Math.floor(random() * area)
-      for (let n = 0; n < area; n++) {
+      const dangerous = new Set(snakes.filter(other => other.alive).flatMap(other => {
+        const [hx, hy] = other.body[0]
+        return directions.flatMap(([dx, dy]) => {
+          const point = cell(hx + dx, hy + dy)
+          return point ? [key(...point)] : []
+        })
+      }))
+      for (let n = 0; n < area * 4; n++) {
         const position = (origin + n) % area
         const x = position % width
         const y = Math.floor(position / width)
         if (x < 4 || y < 4 || x >= width - 4 || y >= height - 4) continue
-        const direction = (snake.index + n) % 4
+        const direction = (snake.index + n + Math.floor(n / area)) % 4
         const [dx, dy] = directions[direction]
         const lane = Array.from({ length: 7 }, (_, i) => [x + (2 - i) * dx, y + (2 - i) * dy])
-        if (lane.some(p => blocked.has(key(...p)))) continue
+        if (lane.some(p => blocked.has(key(...p)) || dangerous.has(key(...p)))) continue
         snake.body = lane.slice(2)
         for (const p of lane) food.delete(key(...p))
-        Object.assign(snake, { alive: true, direction, queued: null, growth: 0, energy: 1, moves: 0 })
+        Object.assign(snake, { alive: true, direction, queued: null, growth: 0, energy: 1, turboLocked: false, boosting: false, moves: 0 })
         return true
       }
       return false
@@ -45,7 +57,7 @@
 
     function replenish() {
       const blocked = occupied()
-      const target = options.feast ? 40 : 18
+      const target = options.feast ? foodTarget * 2 : foodTarget
       for (let n = 0; food.size < target && n < area; n++) {
         const x = Math.floor(random() * width)
         const y = Math.floor(random() * height)
@@ -66,8 +78,9 @@
     replenish()
 
     function steer(snake, direction) {
-      if (snake.alive && snake.queued === null && direction !== snake.direction &&
-          direction !== (snake.direction + 2) % 4) snake.queued = direction
+      if (!snake.alive || !directions[direction] || direction === snake.direction ||
+          direction === (snake.direction + 2) % 4) return
+      snake.queued = direction
     }
 
     function botTurn(snake, blocked) {
@@ -102,6 +115,10 @@
 
     function move(movers) {
       const blocked = occupied()
+      const bodies = new Map()
+      for (const snake of snakes) {
+        snake.body.forEach(point => bodies.set(key(...point), snake))
+      }
       const claims = new Map()
       const moves = movers.map(snake => {
         if (snake.bot) botTurn(snake, blocked)
@@ -112,44 +129,75 @@
         const point = cell(x + dx, y + dy)
         const id = point && key(...point)
         if (id) claims.set(id, (claims.get(id) || 0) + 1)
-        return { snake, point, id }
+        return { snake, point, id, head: key(x, y), grows: snake.growth > 0 || food.has(id) }
       })
-      for (const { snake, point, id } of moves) {
-        if (!point || blocked.has(id) || claims.get(id) > 1) {
-          snake.alive = false
-          snake.respawn = 1.5
-          snake.body.forEach((p, i) => { if (i % 3 === 0) food.set(key(...p), p) })
-          snake.body = []
+      const destinations = new Map(moves.map(move => [move.head, move.id]))
+      for (const { snake, grows } of moves) {
+        if (!grows && snake.body.length > 1) bodies.delete(key(...snake.body.at(-1)))
+      }
+
+      const survivors = []
+      const drops = []
+      for (const move of moves) {
+        const { snake, id, head } = move
+        const owner = bodies.get(id)
+        const headOn = claims.get(id) > 1 || destinations.get(id) === head
+        if (id && !headOn && !owner && !obstacles.has(id)) {
+          survivors.push(move)
           continue
         }
+        if (!headOn && owner && owner !== snake) {
+          owner.eliminations++
+          owner.score += eliminationPoints
+        }
+        snake.alive = false
+        snake.boosting = false
+        snake.respawn = respawnDelay
+        drops.push(...snake.body.filter((_point, index) => index % 3 === 0))
+        snake.body = []
+      }
+      for (const { snake, point, id } of survivors) {
         snake.body.unshift(point)
-        if (food.delete(id)) { snake.score++; snake.growth += 2 }
+        if (food.delete(id)) {
+          snake.score++
+          snake.growth += 2
+        }
         if (snake.growth > 0) snake.growth--
         else snake.body.pop()
       }
+      const occupiedAfterMove = occupied()
+      for (const point of drops) {
+        const id = key(...point)
+        if (!occupiedAfterMove.has(id)) food.set(id, point)
+      }
     }
 
-    function tick(dt, boosts = new Set()) {
-      if (match.finished) return
+    function advance(dt, boosts) {
       match.time = Math.max(0, match.time - dt)
       for (const snake of snakes) {
         if (!snake.alive) {
-          snake.respawn -= dt
-          if (options.mode === 'score' && snake.respawn <= 0) spawn(snake)
+          snake.respawn = Math.max(0, snake.respawn - dt)
+          if (options.mode === 'score' && snake.respawn === 0 && !spawn(snake)) {
+            snake.respawn = 0.25
+          }
           continue
         }
-        const fast = options.boost && boosts.has(snake.index) && snake.energy >= dt
-        snake.energy = Math.min(1, snake.energy + dt * (fast ? -1 : 0.25))
-        snake.moves += dt * (fast ? 1.8 : 1)
+        const wantsTurbo = options.boost && boosts.has(snake.index)
+        if (!wantsTurbo) snake.turboLocked = false
+        snake.boosting = wantsTurbo && !snake.turboLocked && snake.energy >= dt
+        if (wantsTurbo && !snake.boosting) snake.turboLocked = true
+        snake.energy = Math.min(1, snake.energy + dt * (snake.boosting ? -1 : 0.25))
+        snake.moves += dt * (snake.boosting ? 1.8 : 1)
       }
-      const movers = snakes.filter(s => s.alive && s.moves >= options.speed)
+      const movers = snakes.filter(s => s.alive && s.moves + 1e-9 >= options.speed)
       for (const snake of movers) snake.moves -= options.speed
       if (movers.length) {
         move(movers)
         replenish()
       }
       const survivors = snakes.filter(s => s.alive)
-      if (match.time === 0 || (options.mode === 'survival' && survivors.length <= 1)) {
+      if (match.time < 1e-9 || (options.mode === 'survival' && survivors.length <= 1)) {
+        if (match.time < 1e-9) match.time = 0
         match.finished = true
         const candidates = options.mode === 'survival' ? survivors : snakes
         if (options.mode === 'survival' && candidates.length === 1) match.winners = candidates
@@ -157,6 +205,14 @@
           const high = Math.max(...candidates.map(s => s.score))
           match.winners = candidates.filter(s => s.score === high)
         }
+      }
+    }
+
+    function tick(dt, boosts = new Set()) {
+      elapsed += dt
+      while (elapsed + 1e-9 >= step && !match.finished) {
+        advance(step, boosts)
+        elapsed -= step
       }
     }
 

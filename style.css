@@ -32,3 +32,6 @@ canvas{display:block;border:1px solid #416461}
 #overlay{position:fixed;inset:0;display:grid;place-items:center;background:#031013bb;text-align:center;padding:20px}
 #overlay>div{background:#112328;padding:32px;border:1px solid #406065;border-radius:16px}
 @media(max-width:850px){.layout{grid-template-columns:1fr}}
+
+.score-item{display:inline-grid;gap:2px}
+.score-item progress{width:100%;min-width:48px;height:5px}
