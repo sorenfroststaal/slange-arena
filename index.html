@@ -4,7 +4,7 @@
 <main id="lobby">
 <header><h1>SLANGE<span>ARENA</span></h1><p>Lokalt slangespil for op til fem spillere</p></header>
 <div class="layout">
-<section><h2>Spillere</h2><div id="players"></div><p id="pads"></p><button id="assign-pads" disabled>Fordel gamepads</button> <button id="host-ready" hidden>Vært klar / ikke klar</button><p>A/kryds tilslutter og melder klar. X/firkant skifter farve, og Y/trekant skifter mønster. Værten bruger D-pad til menuen og Start til kampen. I kampen styrer venstre stick, og A/kryds eller højre trigger giver turbo.</p></section>
+<section><h2>Spillere</h2><div id="players"></div><p id="pads"></p><button id="assign-pads" disabled>Fordel gamepads</button> <button id="host-ready" hidden>Vært klar / ikke klar</button><p>A/kryds tilslutter og melder klar. X/firkant skifter farve, og Y/trekant skifter mønster. LB/L1 åbner navnetastaturet. Værten bruger D-pad til menuen og Start til kampen. I kampen styrer venstre stick, og A/kryds eller højre trigger giver turbo.</p></section>
 <section><h2>Kampregler</h2><div class="settings">
 <label>Bots <input id="bots" type="number" min="0" max="10" required value="3"></label>
 <label>Botniveau <select id="difficulty"><option>Let</option><option selected>Normal</option><option>Svær</option></select></label>
@@ -16,6 +16,13 @@
 <p id="rules"></p><h2>Mutatorer</h2><div class="mutators"><label><input type="checkbox" id="wrap"> Åbne kanter</label><label><input type="checkbox" id="rocks"> Sten på banen</label><label><input type="checkbox" id="feast"> Ekstra mad</label><label><input type="checkbox" id="boost" checked> Turbo</label><label><input type="checkbox" id="gold"> Guldpille</label></div><h2>Lyd og vibration</h2><div class="mutators"><label><input type="checkbox" id="sound" checked> Spillyde</label><label><input type="checkbox" id="vibration" checked> Vibration</label></div></section>
 </div>
 <footer><button id="start">Start kamp</button><button id="fullscreen">Fuld skærm</button><button id="quit" hidden>Afslut spil</button><p id="error" role="alert"></p></footer>
+<dialog id="name-dialog" aria-labelledby="name-title">
+<h2 id="name-title">Vælg dit spiller­navn</h2>
+<label>Navn <input id="name-edit" maxlength="16" autocomplete="off"></label>
+<div id="name-keys" aria-label="Skærmtastatur"></div>
+<button id="name-delete">Slet tegn</button> <button id="name-save">Gem navn</button> <button id="name-cancel">Annullér</button>
+<p>D-pad flytter · A/kryds vælger · B/cirkel sletter · Start gemmer</p>
+</dialog>
 </main>
 <main id="game" hidden><div id="hud"><div id="scores"></div><span id="round" hidden></span><strong id="clock"></strong><button id="pause">Pause</button></div><div id="board"><p id="feed" hidden aria-live="polite"></p><canvas id="arena" aria-label="Fælles spillebane"></canvas></div>
 <div id="overlay" hidden><div><h2 id="result"></h2><p id="detail"></p><dl id="awards" hidden></dl><button id="resume">Fortsæt</button><button id="rematch">Spil igen</button><button id="back">Til spilleropsætning</button></div></div></main>

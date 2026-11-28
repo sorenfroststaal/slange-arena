@@ -74,7 +74,7 @@ app.whenReady().then(() => {
       const b = pad.buttons
       states.push({ slot, x: axis.leftStickX, y: axis.leftStickY, active: true,
         right: b.dpadRight, down: b.dpadDown, left: b.dpadLeft, up: b.dpadUp,
-        boost: b.a || axis.rightTrigger > 0.5, start: b.start, a: b.a, b: b.b, color: b.x, pattern: b.y })
+        boost: b.a || axis.rightTrigger > 0.5, start: b.start, a: b.a, b: b.b, color: b.x, pattern: b.y, name: b.leftShoulder })
     }
     window.webContents.send('controller-states', states)
   }, 16)

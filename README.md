@@ -49,3 +49,5 @@ Fri 360°-styring er valgt fra start. Brug venstre analogpind til at sigte, elle
 - I **Flest point** blinker slangen et sekund efter genoplivning og kan passere gennem andre slanger i den tid. Kanten og sten er stadig farlige.
 - Den valgfri **Guldpille** varsles i to sekunder og kan derefter samles i otte sekunder. Den giver fem point og fire kropsled.
 - Lyd og vibration kan slås fra hver for sig. Vibration kræver en gamepad og en driver med støtte for det.
+
+Navne kan skrives direkte i spillerlisten. Med en controller åbner **LB/L1** dit eget skærmtastatur. Brug D-pad og A/kryds til bogstaverne, B/cirkel til at slette og Start til at gemme. Kampbeskeder og slutstatistik bruger de valgte navne.

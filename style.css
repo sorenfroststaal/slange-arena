@@ -56,3 +56,12 @@ canvas{border-color:#889ed9;border-radius:14px;box-shadow:0 0 15px #75aaff66}
 #awards dt{font-weight:700;color:#b2ff91}
 #awards dd{margin:0;overflow-wrap:anywhere}
 #overlay>div{max-width:min(820px,95vw)}
+
+#name-dialog{color:inherit;background:#232d51;border:1px solid #8294ce;border-radius:18px;width:min(640px,94vw);padding:22px}
+#name-dialog::backdrop{background:#0c1329bd}
+#name-edit{font-size:1.2rem;margin:0 0 12px 8px;width:min(80%,320px)}
+#name-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;margin-bottom:16px}
+#name-keys button{padding:8px 2px;font-size:.87rem;white-space:nowrap}
+#name-keys button:nth-last-child(3),#name-keys button:last-child{grid-column:span 2}
+#name-save{background:var(--green);color:#12200a;font-weight:750}
+#feed{width:max-content}

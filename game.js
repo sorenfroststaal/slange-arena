@@ -20,6 +20,8 @@ let missingPads = []
 let series, seriesOptions, seriesEntrants
 let hostSlot = null
 let audio
+let naming, nameKey = 0
+let lastLine
 let feedUntil = 0
 const readyPads = new Set()
 const respawnMarkers = new Map()
@@ -81,7 +83,7 @@ function readBrowserPads() {
     if (pad.buttons.some(button => button.pressed) || pad.axes.some(axis => Math.abs(axis) > 0.55)) activatedBrowserPads.add(pad.index)
     return [{
       slot: pad.index, x: pad.axes[0], y: pad.axes[1], right: b(15), down: b(13),
-      left: b(14), up: b(12), boost: b(0) || b(7), start: b(9), a: b(0), b: b(1), color: b(2), pattern: b(3),
+      left: b(14), up: b(12), boost: b(0) || b(7), start: b(9), a: b(0), b: b(1), color: b(2), pattern: b(3), name: b(4),
       active: activatedBrowserPads.has(pad.index)
     }]
   })
@@ -119,9 +121,15 @@ function pollPads() {
   }
   const connected = [...pads.values()].filter(pad => pad.active && pad.slot < 5)
   if (!connected.some(pad => pad.slot === hostSlot)) hostSlot = connected[0]?.slot ?? null
+  const namingAtStart = naming
+  if (namingAtStart && !pads.get(namingAtStart.slot)?.active) closeNameEditor()
   for (const pad of connected) {
     const old = previous.get(pad.slot)
     const hit = button => pad[button] && !old?.[button]
+    if (namingAtStart || naming) {
+      if (naming?.slot === pad.slot) editNameWithPad(hit)
+      continue
+    }
     if (!match) {
       if (hit('a')) {
         unlockSound()
@@ -131,6 +139,7 @@ function pollPads() {
         else joinOrReady(pad.slot)
       }
       const player = ui.find(row => row.enabled.checked && row.input.value === String(pad.slot))
+      if (player && hit('name')) openNameEditor(player, pad.slot)
       if (player && hit('color')) {
         const colors = [...Arena.colors, '#ff994d', '#ff8dd5', '#8af1c1']
         player.color.value = colors[(colors.indexOf(player.color.value) + 1) % colors.length]
@@ -225,6 +234,78 @@ function navigateLobby(up, down, left) {
   } else if (selected.matches('input[type=checkbox]')) selected.click()
   else focusStep(elements, left ? -1 : 1)
 }
+
+const nameKeys = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÆØÅ0123456789 ', '-', 'Lille/stor']
+let lowerCase = false
+const nameButtons = nameKeys.map(letter => {
+  const button = document.createElement('button')
+  button.textContent = letter === ' ' ? 'Mellemrum' : letter
+  button.onclick = () => {
+    if (letter === 'Lille/stor') {
+      lowerCase = !lowerCase
+      nameButtons.forEach((key, index) => {
+        if (index < 29) key.textContent = lowerCase ? nameKeys[index].toLowerCase() : nameKeys[index]
+      })
+    } else if ($('name-edit').value.length < 16) {
+      $('name-edit').value += lowerCase ? letter.toLowerCase() : letter
+    }
+  }
+  $('name-keys').append(button)
+  return button
+})
+
+function openNameEditor(player, slot) {
+  naming = { player, slot }
+  nameKey = 0
+  const defaultName = 'Spiller ' + (ui.indexOf(player) + 1)
+  $('name-edit').value = player.name.value === defaultName ? '' : player.name.value
+  $('name-edit').placeholder = defaultName
+  $('name-dialog').showModal()
+  nameButtons[0].focus()
+}
+
+function editNameWithPad(hit) {
+  if (hit('start')) {
+    $('name-save').click()
+    return
+  }
+  if (hit('name')) {
+    closeNameEditor()
+    return
+  }
+  if (hit('b')) $('name-delete').click()
+  if (hit('a')) nameButtons[nameKey].click()
+  const movement = hit('left') ? -1 : hit('right') ? 1 : hit('up') ? -8 : hit('down') ? 8 : 0
+  if (movement) {
+    nameKey = (nameKey + movement + nameButtons.length) % nameButtons.length
+    nameButtons[nameKey].focus()
+  }
+}
+
+function closeNameEditor() {
+  naming = null
+  $('name-dialog').close()
+}
+
+$('name-delete').onclick = () => { $('name-edit').value = Array.from($('name-edit').value).slice(0, -1).join('') }
+$('name-save').onclick = () => {
+  if (naming) {
+    naming.player.name.value = $('name-edit').value.trim() || 'Spiller ' + (ui.indexOf(naming.player) + 1)
+    storeSettings()
+  }
+  closeNameEditor()
+}
+$('name-cancel').onclick = closeNameEditor
+$('name-dialog').addEventListener('cancel', event => {
+  event.preventDefault()
+  closeNameEditor()
+})
+$('name-edit').addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    $('name-save').click()
+  }
+})
 
 function setFullscreen() {
   if (window.desktop) window.desktop.toggleFullscreen()
@@ -598,6 +679,40 @@ function tone(type) {
   oscillator.stop(now + length)
 }
 
+function crashLine(snake, event) {
+  const name = snake.name
+  const opponent = match.snakes[event.owner]?.name
+  const lines = {
+    wall: [
+      name + ' try-hardede direkte ind i væggen som verdens største unc.',
+      name + ' gik efter et speedrun. Kanten havde andre planer.',
+      name + ' testede, om muren var kosmetisk. Den bestod testen.'
+    ],
+    rock: [
+      name + ' tog en 1v1 mod en sten. Stenen behøvede ikke engang bevæge sig.',
+      name + ' så en sten og tænkte: Den flytter sig nok.',
+      name + ' har officielt tabt til banens mest stillesiddende spiller.'
+    ],
+    head: [
+      name + ' gik all-in på øjenkontakt. Det blev dyrt.',
+      name + ' spillede chicken. Ingen af slangerne havde læst reglerne.',
+      name + ' og en modstander gik efter præcis samme pixel. Klassisk.'
+    ],
+    body: event.owner === snake.index ? [
+      name + ' blev outplayed af sin egen hale.',
+      name + ' tegnede en cirkel og glemte udgangen.',
+      name + ' satte en fælde og kom selv først.'
+    ] : [
+      name + ' tog genvejen gennem ' + opponent + '. Den var lukket.',
+      name + ' blev pakket pænt ind af ' + opponent + '.',
+      opponent + ' byggede en mur. ' + name + ' stod for kvalitetstesten.'
+    ]
+  }[event.cause]
+  const choices = lines.filter(line => line !== lastLine)
+  lastLine = choices[Math.floor(Math.random() * choices.length)]
+  return lastLine
+}
+
 function reactToEvents() {
   let sound
   const messages = []
@@ -608,11 +723,7 @@ function reactToEvents() {
       continue
     }
     if (event.type === 'out') {
-      const message = {
-        head: 'frontalkollision', wall: 'ramte kanten', rock: 'ramte en sten',
-        body: event.owner === snake.index ? 'ramte sig selv' : 'ramte ' + match.snakes[event.owner]?.name
-      }
-      messages.push(snake.name + ' · ' + message[event.cause])
+      messages.push(crashLine(snake, event))
       if (!snake.bot) {
         sound = 'out'
         if ($('vibration').checked && snake.pad != null) {
@@ -624,13 +735,13 @@ function reactToEvents() {
         }
       }
     } else if (event.type === 'gold') {
-      messages.push(snake.name + ' tog guldpillen · +5')
+      messages.push(snake.name + ' så noget, der glimtede, og mistede al selvkontrol. +5!')
       if (sound !== 'out') sound = 'gold'
     } else if (!snake.bot && !sound) sound = 'eat'
   }
   if (sound) tone(sound)
   if (messages.length) {
-    $('feed').textContent = messages.slice(-3).join('  /  ')
+    $('feed').textContent = messages.slice(-2).join('  /  ')
     $('feed').hidden = false
     feedUntil = performance.now() / 1000 + 2.5
   }
@@ -640,8 +751,8 @@ function showAwards() {
   const awards = $('awards')
   awards.replaceChildren()
   const totals = series?.totals ?? match.snakes
-  for (const [label, field, unit] of [['Flest piller', 'eaten', 'piller'],
-    ['Flest slået ud', 'eliminations', 'slået ud'], ['Længste slange', 'longest', 'led']]) {
+  for (const [label, field, unit] of [['Slikposerøver', 'eaten', 'piller'],
+    ['Største ballademager', 'eliminations', 'slået ud'], ['Landets længste slange', 'longest', 'led']]) {
     const best = Math.max(...totals.map(player => player[field]))
     const names = match.snakes.filter(snake => totals[snake.index][field] === best).map(snake => snake.name)
     const title = document.createElement('dt')
