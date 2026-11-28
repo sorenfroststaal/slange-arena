@@ -140,7 +140,7 @@ function placeFree(snake, x, y, angle) {
 }
 
 test('free steering follows an arbitrary analog angle and keeps body spacing', () => {
-  const match = createMatch({ ...options, steering: 'free' }, entrants.slice(0, 1))
+  const match = createMatch({ ...options, steering: 'free' }, entrants.slice(0, 1), () => 0)
   const snake = match.snakes[0]
   placeFree(snake, 14, 7, 0)
   match.aim(snake, 0.39)
