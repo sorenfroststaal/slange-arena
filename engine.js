@@ -17,7 +17,7 @@
       ...entrant, index, score: 0, eliminations: 0, eaten: 0, longest: 0, shield: 0, growth: 0, body: [], direction: 0,
       queued: null, alive: false, respawn: 0, energy: 1, turboLocked: false, boosting: false, moves: 0
     }))
-    const match = { options, snakes, food, obstacles, time: options.seconds, finished: false, winners: [], gold: null, events: [] }
+    const match = { options, snakes, food, foodAmounts: new Map(), obstacles, time: options.seconds, finished: false, winners: [], gold: null, events: [] }
     const area = width * height
     const foodTarget = Math.max(18, Math.round(area * 0.03)) + entrants.length
     let elapsed = 0
@@ -68,8 +68,6 @@
         const lane = Array.from({ length: 7 }, (_, i) => [x + (2 - i) * dx, y + (2 - i) * dy])
         if (lane.some(p => blocked.has(key(...p)) || dangerous.has(key(...p)))) continue
         snake.body = lane.slice(2)
-        const reserved = new Set(lane.map(gridKey))
-        for (const [id, foodPoint] of food) if (reserved.has(gridKey(foodPoint))) food.delete(id)
         Object.assign(snake, { alive: true, direction, queued: null, growth: 0, energy: 1, turboLocked: false, boosting: false, moves: 0 })
         if (free) {
           snake.angle = direction * Math.PI / 2
@@ -125,15 +123,34 @@
       if (match.events.length > 80) match.events.shift()
     }
 
-    function collect(snake, gold) {
-      snake.eaten++
-      snake.score += gold ? 5 : 1
+    function collect(snake, gold, amount = 1) {
+      snake.eaten += amount
+      snake.score += gold ? 5 : amount
       emit({ type: gold ? 'gold' : 'eat', snake: snake.index })
       if (gold) {
         match.gold = null
         goldClock = 12 + random() * 8
       }
-      return gold ? 4 : 2
+      return gold ? 4 : 2 * amount
+    }
+
+    function eat(snake, id) {
+      if (!food.delete(id)) return 0
+      const amount = match.foodAmounts.get(id) || 1
+      match.foodAmounts.delete(id)
+      return collect(snake, false, amount)
+    }
+
+    function leaveFood(snake) {
+      for (const point of snake.body) {
+        const [x, y] = free
+          ? [Math.max(0, Math.min(width - 1, point[0])), Math.max(0, Math.min(height - 1, point[1]))]
+          : point
+        const id = key(x, y)
+        const amount = food.has(id) ? match.foodAmounts.get(id) || 1 : 0
+        food.set(id, [x, y])
+        match.foodAmounts.set(id, amount + 1)
+      }
     }
 
     function updateGold(dt) {
@@ -256,7 +273,12 @@
       const blocked = occupied()
       const bodies = new Map()
       for (const snake of snakes) {
-        if (!snake.shield) snake.body.forEach(point => bodies.set(key(...point), snake))
+        if (snake.shield) continue
+        for (const point of snake.body) {
+          const id = key(...point)
+          if (!bodies.has(id)) bodies.set(id, new Set())
+          bodies.get(id).add(snake)
+        }
       }
       const claims = new Map()
       const moves = movers.map(snake => {
@@ -275,35 +297,30 @@
       for (const { snake, grows } of moves) {
         if (!snake.shield && !grows && snake.body.length > 1) {
           const tail = key(...snake.body.at(-1))
-          if (bodies.get(tail) === snake) bodies.delete(tail)
+          if (!snake.body.slice(0, -1).some(point => key(...point) === tail)) bodies.get(tail)?.delete(snake)
         }
       }
 
       const survivors = []
-      const drops = []
       for (const move of moves) {
         const { snake, id, head } = move
-        const owner = snake.shield ? null : bodies.get(id)
+        const owner = snake.shield ? null : [...(bodies.get(id) || [])].find(other => other !== snake)
+          ?? (options.selfPass ? null : bodies.get(id)?.has(snake) ? snake : null)
         const headOn = !snake.shield && (claims.get(id) > 1 || destinations.get(id) === head)
         if (id && !headOn && !owner && !obstacles.has(id)) {
           survivors.push(move)
           continue
         }
-        drops.push(...snake.body.filter((_point, index) => index % 3 === 0))
+        leaveFood(snake)
         eliminate(snake, headOn ? 'head' : !id ? 'wall' : owner ? 'body' : 'rock', headOn ? null : owner)
       }
       for (const { snake, point, id, gold } of survivors) {
         snake.body.unshift(point)
         if (gold && match.gold) snake.growth += collect(snake, true)
-        else if (food.delete(id)) snake.growth += collect(snake, false)
+        else snake.growth += eat(snake, id)
         if (snake.growth > 0) snake.growth--
         else snake.body.pop()
         snake.longest = Math.max(snake.longest, snake.body.length)
-      }
-      const occupiedAfterMove = occupied()
-      for (const point of drops) {
-        const id = key(...point)
-        if (!occupiedAfterMove.has(id)) food.set(id, point)
       }
     }
 
@@ -332,7 +349,7 @@
         const depth = [2, 4, 6][difficulty]
         for (let i = 1; i <= depth; i++) {
           const next = canonical(head[0] + Math.cos(angle) * i, head[1] + Math.sin(angle) * i)
-          if (hitsWall(next) || contacts(next, arena).some(contact => contact.owner !== snake || contact.segment >= 5)) break
+          if (hitsWall(next) || contacts(next, arena).some(contact => contact.owner !== snake || (!options.selfPass && contact.segment >= 5))) break
           clearance++
           point = next
         }
@@ -418,7 +435,7 @@
       }
       for (const snake of ready) {
         const stride = dt * (snake.boosting ? 1.8 : 1) / options.speed
-        const limit = stride * 0.75
+        const limit = stride * 0.75 * (snake.turnSensitivity ?? 1)
         const turn = angleDifference(snake.targetAngle, snake.angle)
         snake.angle = (snake.angle + Math.max(-limit, Math.min(limit, turn))) % tau
         snake.position[0] += Math.cos(snake.angle) * stride
@@ -436,14 +453,13 @@
           }
         }
       }
-      const drops = []
       for (const snake of alive) {
         const head = snake.body[0]
-        const hit = contacts(head, arena).filter(contact => !contact.owner || (!snake.shield && (contact.owner !== snake || contact.segment >= 5)))
+        const hit = contacts(head, arena).filter(contact => !contact.owner || (!snake.shield && (contact.owner !== snake || (!options.selfPass && contact.segment >= 5))))
           .sort((a, b) => a.gap - b.gap)[0]
         if (clashes.has(snake) || hitsWall(head) || hit) {
           const cause = clashes.has(snake) ? 'head' : hitsWall(head) ? 'wall' : hit?.owner ? 'body' : 'rock'
-          drops.push(...snake.body.filter((_point, i) => i % 4 === 0))
+          leaveFood(snake)
           eliminate(snake, cause, cause === 'body' ? hit.owner : null)
           continue
         }
@@ -453,17 +469,8 @@
         snake.longest = Math.max(snake.longest, snake.body.length)
         for (const [id, point] of food) {
           if (distance(head, point) > 0.63) continue
-          food.delete(id)
-          snake.length += collect(snake, false)
+          snake.length += eat(snake, id)
           break
-        }
-      }
-      if (drops.length) {
-        const blocked = occupied()
-        for (const drop of drops) {
-          const point = drop.map(Math.round)
-          const id = key(...point)
-          if (cell(...point) && !blocked.has(id)) food.set(id, point)
         }
       }
       refill += dt

@@ -285,3 +285,58 @@ test('series ends at three wins or five rounds and aggregates awards', () => {
   assert.deepEqual(tied.wins, [2, 2])
   assert.equal(tied.winners.length, 2)
 })
+
+test('self-passage is optional in both steering modes and preserves other-body collisions', () => {
+  for (const steering of ['grid', 'free']) {
+    for (const selfPass of [false, true]) {
+      const match = createMatch({ ...options, steering, selfPass }, entrants.slice(0, 1), () => 0)
+      const [snake] = match.snakes
+      if (steering === 'grid') {
+        Object.assign(snake, { direction: 0, body: [[9, 9], [8, 9], [8, 10], [9, 10], [10, 10], [10, 9], [11, 9]] })
+      } else {
+        placeFree(snake, 9, 9, 0)
+        snake.length = 6
+        snake.distance = 4
+        snake.trail = [
+          { x: 9.5, y: 9, d: 0 }, { x: 9.5, y: 9.15, d: 0.65 },
+          { x: 8, y: 10.5, d: 1.4 }, { x: 9, y: 9, d: 4 }
+        ]
+      }
+      match.tick(steering === 'grid' ? 0.1 : 1 / 120)
+      assert.equal(snake.alive, selfPass)
+    }
+  }
+  const match = createMatch({ ...options, selfPass: true }, entrants.slice(0, 2), () => 0)
+  const [one, two] = match.snakes
+  Object.assign(one, { body: [[31, 8], [30, 8], [30, 9]], direction: 0 })
+  Object.assign(two, { body: [[29, 8], [28, 8]], direction: 0 })
+  match.tick(0.1)
+  assert(!two.alive)
+  assert.equal(one.eliminations, 1)
+})
+
+test('every visible body segment becomes collectible food even on overlapping cells', () => {
+  const match = createMatch({ ...options, selfPass: true }, entrants.slice(0, 2), () => 0)
+  const [one, two] = match.snakes
+  Object.assign(one, { body: [[31, 8], [30, 8], [31, 8], [30, 8], [29, 8]], direction: 0 })
+  Object.assign(two, { body: [[20, 4], [19, 4]], direction: 0 })
+  match.tick(0.1)
+  assert.equal([...match.foodAmounts.values()].reduce((sum, value) => sum + value, 0), 5)
+  Object.assign(two, { body: [[29, 8], [28, 8]], direction: 0 })
+  match.tick(0.1)
+  assert.equal(two.eaten, 2)
+  assert.equal(two.score, 2)
+})
+
+test('free steering sensitivity changes how far one stick command turns the same snake', () => {
+  const turns = [0.72, 1.35].map(turnSensitivity => {
+    const match = createMatch({ ...options, steering: 'free' }, entrants.slice(0, 1), () => 0)
+    const [snake] = match.snakes
+    placeFree(snake, 10, 8, 0)
+    snake.turnSensitivity = turnSensitivity
+    match.aim(snake, Math.PI / 2)
+    match.tick(0.08)
+    return snake.angle
+  })
+  assert(turns[1] > turns[0])
+})

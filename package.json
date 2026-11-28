@@ -1,7 +1,7 @@
 {
   "name": "slange-arena",
   "productName": "Slange Arena",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Lokalt slangespil for op til fem spillere",
   "author": "Slange Arena contributors",
   "main": "desktop.cjs",
@@ -30,6 +30,7 @@
       "engine.js",
       "game.js",
       "desktop.cjs",
+      "controller-mappings.cjs",
       "preload.cjs",
       "package.json"
     ]

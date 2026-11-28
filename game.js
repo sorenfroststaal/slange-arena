@@ -8,7 +8,7 @@ const keys = [
   ['Numpad6', 'Numpad2', 'Numpad4', 'Numpad8', 'Numpad0', 'Numpad · 0'],
   ['KeyN', 'KeyV', 'KeyC', 'KeyB', 'KeyX', 'BCVN · X']
 ]
-const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'snake-scale', 'pellet-scale', 'controller-source', 'wrap', 'rocks', 'feast', 'boost', 'gold', 'sound', 'vibration']
+const settings = ['bots', 'difficulty', 'steering', 'mode', 'seconds', 'speed', 'size', 'snake-scale', 'pellet-scale', 'controller-source', 'wrap', 'self-pass', 'rocks', 'feast', 'boost', 'gold', 'sound', 'vibration']
 const pressed = new Set()
 let pads = new Map()
 let activePads = new Map()
@@ -22,7 +22,7 @@ let previous = new Map()
 let match, paused, countdown, lastTime, scoreItems
 let missingPads = []
 let series, seriesOptions, seriesEntrants
-let hostSlot = null
+let menuSlot = null
 let audio
 let naming, nameKey = 0
 let lastLine
@@ -40,15 +40,20 @@ const pelletColors = ['#ffdc66', '#ff82bc', '#7cecd2', '#9eafff']
 const effects = []
 const segmentSprites = new Map()
 let previousHeads = new Map()
+const sensitivities = {
+  low: { deadzone: 0.42, turn: 0.72 },
+  normal: { deadzone: 0.25, turn: 1 },
+  high: { deadzone: 0.13, turn: 1.35 }
+}
 const patterns = ['Ensfarvet', 'Striber', 'Prikker', 'Skæl']
 
 for (let i = 0; i < 5; i++) {
   const row = document.createElement('div')
   row.className = 'row'
-  row.innerHTML = '<input type="checkbox"><input maxlength="16"><input type="color"><select></select><select></select>'
-  const [enabled, name, color, pattern, input] = row.children
+  row.innerHTML = '<input type="checkbox"><input maxlength="16"><input type="color"><select></select><select></select><select class="sensitivity"></select>'
+  const [enabled, name, color, pattern, input, sensitivity] = row.children
   const player = saved.players?.[i] || {}
-  for (const [element, label] of [[enabled, 'Aktiv'], [name, 'Navn'], [color, 'Farve'], [pattern, 'Mønster'], [input, 'Styring']]) {
+  for (const [element, label] of [[enabled, 'Aktiv'], [name, 'Navn'], [color, 'Farve'], [pattern, 'Mønster'], [input, 'Styring'], [sensitivity, 'Controllerfølsomhed']]) {
     element.setAttribute('aria-label', 'Spiller ' + (i + 1) + ' – ' + label)
   }
   enabled.checked = player.enabled ?? i < 4
@@ -59,11 +64,19 @@ for (let i = 0; i < 5; i++) {
   input.add(new Option(keys[i][5], 'keyboard'))
   for (let n = 0; n < 5; n++) input.add(new Option('Gamepad ' + (n + 1), String(n)))
   input.value = player.input ?? 'keyboard'
+  for (const [value, label] of [['low', 'Rolig'], ['normal', 'Normal'], ['high', 'Følsom']]) {
+    sensitivity.add(new Option(label, value))
+  }
+  sensitivity.value = Object.hasOwn(sensitivities, player.sensitivity) ? player.sensitivity : 'normal'
+  const sensitivityLabel = document.createElement('label')
+  sensitivityLabel.className = 'sensitivity-label'
+  sensitivityLabel.append('Controllerfølsomhed ', sensitivity)
+  row.append(sensitivityLabel)
   $('players').append(row)
   const status = document.createElement('span')
   status.className = 'ready-status'
   row.append(status)
-  ui.push({ enabled, name, color, pattern, input, status })
+  ui.push({ enabled, name, color, pattern, input, sensitivity, status })
 }
 
 for (const id of settings) {
@@ -73,8 +86,8 @@ for (const id of settings) {
 }
 
 function storeSettings() {
-  const players = ui.map(({ enabled, name, color, pattern, input }) =>
-    ({ enabled: enabled.checked, name: name.value, color: color.value, pattern: pattern.value, input: input.value }))
+  const players = ui.map(({ enabled, name, color, pattern, input, sensitivity }) =>
+    ({ enabled: enabled.checked, name: name.value, color: color.value, pattern: pattern.value, input: input.value, sensitivity: sensitivity.value }))
   const values = Object.fromEntries(settings.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]))
   try { localStorage.setItem('slange-arena-v1', JSON.stringify({ players, settings: values })) } catch {}
 }
@@ -117,7 +130,7 @@ function pollPads() {
     if (previousSource !== null && previousSource !== source) {
       previous.clear()
       readyPads.clear()
-      hostSlot = null
+      menuSlot = null
       if (naming) closeNameEditor()
     }
     previousSource = source
@@ -147,23 +160,33 @@ function pollPads() {
     }
   }
   const connected = [...pads.values()].filter(pad => pad.active && pad.slot < 5)
-  if (!connected.some(pad => pad.slot === hostSlot)) hostSlot = connected[0]?.slot ?? null
+  if (!connected.some(pad => pad.slot === menuSlot)) menuSlot = connected[0]?.slot ?? null
   const namingAtStart = naming
   if (namingAtStart && !pads.get(namingAtStart.slot)?.active) closeNameEditor()
   for (const pad of connected) {
     const old = previous.get(pad.slot)
     const hit = button => pad[button] && !old?.[button]
+    const vertical = (state, sign) => state && state.y * sign > 0.58 && Math.abs(state.y) >= Math.abs(state.x)
+    const horizontal = (state, sign) => state && state.x * sign > 0.58 && Math.abs(state.x) > Math.abs(state.y)
+    const up = hit('up') || (vertical(pad, -1) && !vertical(old, -1))
+    const down = hit('down') || (vertical(pad, 1) && !vertical(old, 1))
+    const left = hit('left') || (horizontal(pad, -1) && !horizontal(old, -1))
+    const right = hit('right') || (horizontal(pad, 1) && !horizontal(old, 1))
+    const menuHit = button => ({ up, down, left, right })[button] ?? hit(button)
+    if (up || down || left || right || hit('a') || hit('b') || hit('start')) menuSlot = pad.slot
     if (namingAtStart || naming) {
-      if (naming?.slot === pad.slot) editNameWithPad(hit)
+      if (naming?.slot === pad.slot) editNameWithPad(menuHit)
       continue
     }
     if (!match) {
+      const assigned = ui.find(row => row.enabled.checked && row.input.value === String(pad.slot))
       if (hit('a')) {
         unlockSound()
         const selected = document.activeElement
-        if (pad.slot === hostSlot && selected?.closest('#host-ready, .settings, .mutators, footer') &&
-            selected.matches('button, input[type=checkbox]')) selected.click()
-        else joinOrReady(pad.slot)
+        if (!assigned || !selected?.closest('#host-ready, #assign-pads, #controller-source, .sensitivity, .settings, .mutators, footer')) {
+          joinOrReady(pad.slot)
+        } else if (selected.matches('button, input[type=checkbox]')) selected.click()
+        else navigateLobby(false, false, false)
       }
       const player = ui.find(row => row.enabled.checked && row.input.value === String(pad.slot))
       if (player && hit('name')) openNameEditor(player, pad.slot)
@@ -180,45 +203,37 @@ function pollPads() {
       }
       if (hit('b')) {
         readyPads.delete(pad.slot)
-        if (pad.slot === hostSlot) $('host-ready').focus()
+        $('host-ready').focus()
       }
-      if (pad.slot === hostSlot) {
-        if (hit('up') || hit('down') || hit('left') || hit('right')) {
-          navigateLobby(hit('up'), hit('down'), hit('left'))
-        }
-        if (hit('start')) {
-          unlockSound()
-          const waiting = ui.some(row => row.enabled.checked && row.input.value !== 'keyboard' &&
-            !readyPads.has(Number(row.input.value)))
-          if (waiting) $('error').textContent = 'Alle tilmeldte gamepads skal melde klar med A/kryds.'
-          else startMatch()
-        }
+      if (up || down || left || right) navigateLobby(up, down, left)
+      if (hit('start')) {
+        unlockSound()
+        const waiting = ui.some(row => row.enabled.checked && row.input.value !== 'keyboard' &&
+          !readyPads.has(Number(row.input.value)))
+        if (waiting) $('error').textContent = 'Alle tilmeldte gamepads skal melde klar med A/kryds.'
+        else startMatch()
       }
     } else if (match.finished || paused) {
-      if (pad.slot === hostSlot) {
-        const buttons = [...$('overlay').querySelectorAll('button')].filter(button => !button.hidden && !button.disabled)
-        if (hit('left') || hit('right') || hit('up') || hit('down')) {
-          focusStep(buttons, hit('left') || hit('up') ? -1 : 1)
-        }
-        if (hit('a') && buttons.includes(document.activeElement)) document.activeElement.click()
-        else if (hit('start')) {
-          if (match.finished) $('rematch').click()
-          else togglePause()
-        } else if (hit('b')) {
-          if (match.finished) goBack()
-          else togglePause()
-        }
+      const buttons = [...$('overlay').querySelectorAll('button')].filter(button => !button.hidden && !button.disabled)
+      if (left || right || up || down) focusStep(buttons, left || up ? -1 : 1)
+      if (hit('a') && buttons.includes(document.activeElement)) document.activeElement.click()
+      else if (hit('start')) {
+        if (match.finished) $('rematch').click()
+        else togglePause()
+      } else if (hit('b')) {
+        if (match.finished) goBack()
+        else togglePause()
       }
     } else if (hit('start') && match.snakes.some(snake => snake.pad === pad.slot)) togglePause()
   }
   previous = new Map(connected.map(pad => [pad.slot, pad]))
   if (!match) {
-    $('host-ready').hidden = hostSlot === null
+    $('host-ready').hidden = menuSlot === null
     for (const slot of readyPads) if (!pads.get(slot)?.active) readyPads.delete(slot)
     for (const player of ui) {
       const slot = Number(player.input.value)
       const status = player.enabled.checked && player.input.value !== 'keyboard'
-        ? (slot === hostSlot ? 'Vært · ' : '') + (!pads.get(slot)?.active ? 'Afbrudt' : readyPads.has(slot) ? 'Klar' : 'Tryk A/kryds')
+        ? (!pads.get(slot)?.active ? 'Afbrudt' : readyPads.has(slot) ? 'Klar' : 'Tryk A/kryds')
         : ''
       if (player.status.textContent !== status) player.status.textContent = status
     }
@@ -247,7 +262,7 @@ function focusStep(elements, direction) {
 }
 
 function navigateLobby(up, down, left) {
-  const elements = [...$('lobby').querySelectorAll('#host-ready, #controller-source, .settings select, .settings input, .mutators input, footer button')]
+  const elements = [...$('lobby').querySelectorAll('#host-ready, #assign-pads, #controller-source, .sensitivity, .settings select, .settings input, .mutators input, footer button')]
     .filter(element => !element.hidden && !element.disabled)
   const selected = document.activeElement
   if (up || down || !elements.includes(selected)) focusStep(elements, up ? -1 : 1)
@@ -346,7 +361,9 @@ function startMatch() {
   const entrants = ui.flatMap((player, index) => player.enabled.checked ? [{
     playerNumber: index + 1, name: player.name.value.trim() || 'Spiller ' + (index + 1),
     color: player.color.value, pattern: player.pattern.value,
-    keys: keys[index], pad: player.input.value === 'keyboard' ? null : Number(player.input.value)
+    keys: keys[index], pad: player.input.value === 'keyboard' ? null : Number(player.input.value),
+    stickDeadzone: sensitivities[player.sensitivity.value].deadzone,
+    turnSensitivity: player.input.value === 'keyboard' ? 1 : sensitivities[player.sensitivity.value].turn
   }] : [])
   const ids = entrants.filter(p => p.pad !== null).map(p => p.pad)
   const botCount = Number($('bots').value)
@@ -369,6 +386,7 @@ function startMatch() {
     seconds: Number($('seconds').value), speed: Number($('speed').value),
     difficulty: $('difficulty').selectedIndex }
   for (const id of ['wrap', 'rocks', 'feast', 'boost', 'gold']) options[id] = $(id).checked
+  options.selfPass = $('self-pass').checked
   storeSettings()
   series = $('mode').value === 'series' ? Arena.createSeries(entrants) : null
   if (series) options.seconds = 30
@@ -568,12 +586,19 @@ function draw() {
     context.fillStyle = '#a79ddd'
     context.fillRect(x + 0.24, y + 0.21, 0.45, 0.09)
   }
-  for (const [x, y] of match.food.values()) {
+  for (const [id, [x, y]] of match.food) {
     const color = pelletColors[((Math.round(x * 3 + y * 5) % pelletColors.length) + pelletColors.length) % pelletColors.length]
     const radius = match.options.pelletScale * (0.245 + Math.sin(time * 4 + x + y) * 0.038)
     dot(context, x + 0.5, y + 0.5, radius + 0.12, color + '25')
     dot(context, x + 0.5, y + 0.5, radius, color)
     dot(context, x + 0.44, y + 0.43, radius * 0.29, '#fff9ec')
+    const amount = match.foodAmounts.get(id) || 1
+    if (amount > 1) {
+      context.font = 'bold 0.32px system-ui'
+      context.textAlign = 'center'
+      context.fillStyle = '#182445'
+      context.fillText(amount, x + 0.5, y + 0.61)
+    }
   }
   if (match.gold) {
     const { point: [x, y], time: remaining } = match.gold
@@ -643,17 +668,18 @@ function draw() {
   }
 }
 
-function readDirection(pad, direction) {
+function readDirection(pad, direction, deadzone) {
   const opposite = (direction + 2) % 4
   const buttons = [pad.right, pad.down, pad.left, pad.up]
   if (buttons.some(Boolean)) return buttons.findIndex((held, index) => held && index !== opposite)
   const x = Math.abs(pad.x)
   const y = Math.abs(pad.y)
-  if (Math.max(x, y) < 0.45) return -1
+  const threshold = Math.min(0.65, deadzone + 0.20)
+  if (Math.max(x, y) < threshold) return -1
   const horizontal = pad.x > 0 ? 0 : 2
   const vertical = pad.y > 0 ? 1 : 3
   const [primary, secondary] = x >= y ? [horizontal, vertical] : [vertical, horizontal]
-  if (Math.min(x, y) >= 0.45 && Math.abs(x - y) < 0.18 &&
+  if (Math.min(x, y) >= threshold && Math.abs(x - y) < 0.18 &&
       primary === opposite) return secondary
   return primary
 }
@@ -668,13 +694,13 @@ function readInputs() {
       const held = i => pad ? [pad.right, pad.down, pad.left, pad.up][i] : pressed.has(snake.keys[i])
       let x = Number(Boolean(held(0))) - Number(Boolean(held(2)))
       let y = Number(Boolean(held(1))) - Number(Boolean(held(3)))
-      if (pad && Math.hypot(pad.x, pad.y) >= 0.25) {
+      if (pad && Math.hypot(pad.x, pad.y) >= snake.stickDeadzone) {
         x = pad.x
         y = pad.y
       }
       if (x || y) match.aim(snake, Math.atan2(y, x))
     } else {
-      const direction = pad ? readDirection(pad, snake.direction)
+      const direction = pad ? readDirection(pad, snake.direction, snake.stickDeadzone)
         : [...pressed].reverse().map(code => snake.keys.indexOf(code)).find(index =>
           index >= 0 && index < 4 && index !== (snake.direction + 2) % 4) ?? -1
       if (direction >= 0) match.steer(snake, direction)
@@ -882,7 +908,7 @@ $('mode').addEventListener('change', describeRules)
 window.addEventListener('pointerdown', unlockSound)
 window.addEventListener('keydown', unlockSound)
 describeRules()
-$('host-ready').onclick = () => { if (hostSlot !== null) joinOrReady(hostSlot) }
+$('host-ready').onclick = () => { if (menuSlot !== null) joinOrReady(menuSlot) }
 $('fullscreen').onclick = setFullscreen
 $('start').onclick = startMatch
 $('back').onclick = goBack

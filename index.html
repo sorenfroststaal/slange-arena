@@ -6,7 +6,7 @@
 <div class="layout">
 <section><h2>Spillere</h2><div id="players"></div><label for="controller-source">Controllerregistrering</label>
 <select id="controller-source"><option value="auto">Automatisk</option><option value="sdl">SDL</option><option value="web">Browserregistrering</option></select>
-<p id="pads" aria-live="polite"></p><button id="assign-pads" disabled>Fordel gamepads</button> <button id="host-ready" hidden>Vært klar / ikke klar</button><p>A/kryds tilslutter og melder klar. X/firkant skifter farve, og Y/trekant skifter mønster. LB/L1 åbner navnetastaturet. Værten bruger D-pad til menuen og Start til kampen. I kampen styrer venstre stick, og A/kryds eller højre trigger giver turbo.</p></section>
+<p id="pads" aria-live="polite"></p><button id="assign-pads" disabled>Fordel gamepads</button> <button id="host-ready" hidden>Klar / ikke klar</button><p>A/kryds tilslutter og melder klar. X/firkant skifter farve, og Y/trekant skifter mønster. LB/L1 åbner navnetastaturet. Alle kan bruge D-pad eller venstre stick i menuen og Start til kampen. Vælg følsomhed i din spillerrække. I kampen styrer venstre stick, og A/kryds eller højre trigger giver turbo.</p></section>
 <section><h2>Kampregler</h2><div class="settings">
 <label>Bots <input id="bots" type="number" min="0" max="10" required value="3"></label>
 <label>Botniveau <select id="difficulty"><option>Let</option><option selected>Normal</option><option>Svær</option></select></label>
@@ -17,7 +17,7 @@
 <label>Pillestørrelse <select id="pellet-scale"><option value="0.75">75 %</option><option value="1" selected>100 %</option><option value="1.25">125 %</option><option value="1.5">150 %</option><option value="2">200 %</option></select></label>
 <label>Tempo <select id="speed"><option value="0.16">Roligt</option><option value="0.11" selected>Normal</option><option value="0.08">Hurtigt</option></select></label>
 <label>Bane <select id="size"><option value="32">Lille</option><option value="48" selected>Mellem</option><option value="60">Stor</option></select></label></div>
-<p id="rules"></p><h2>Mutatorer</h2><div class="mutators"><label><input type="checkbox" id="wrap"> Åbne kanter</label><label><input type="checkbox" id="rocks"> Sten på banen</label><label><input type="checkbox" id="feast"> Ekstra mad</label><label><input type="checkbox" id="boost" checked> Turbo</label><label><input type="checkbox" id="gold"> Guldpille</label></div><h2>Lyd og vibration</h2><div class="mutators"><label><input type="checkbox" id="sound" checked> Spillyde</label><label><input type="checkbox" id="vibration" checked> Vibration</label></div></section>
+<p id="rules"></p><h2>Mutatorer</h2><div class="mutators"><label><input type="checkbox" id="wrap"> Åbne kanter</label><label><input type="checkbox" id="self-pass"> Tillad gennem egen krop</label><label><input type="checkbox" id="rocks"> Sten på banen</label><label><input type="checkbox" id="feast"> Ekstra mad</label><label><input type="checkbox" id="boost" checked> Turbo</label><label><input type="checkbox" id="gold"> Guldpille</label></div><h2>Lyd og vibration</h2><div class="mutators"><label><input type="checkbox" id="sound" checked> Spillyde</label><label><input type="checkbox" id="vibration" checked> Vibration</label></div></section>
 </div>
 <footer><button id="start">Start kamp</button><button id="fullscreen">Fuld skærm</button><button id="quit" hidden>Afslut spil</button><p id="error" role="alert"></p></footer>
 <dialog id="name-dialog" aria-labelledby="name-title">

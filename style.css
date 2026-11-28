@@ -65,3 +65,5 @@ canvas{border-color:#889ed9;border-radius:14px;box-shadow:0 0 15px #75aaff66}
 #name-keys button:nth-last-child(3),#name-keys button:last-child{grid-column:span 2}
 #name-save{background:var(--green);color:#12200a;font-weight:750}
 #feed{width:max-content}
+
+.row .sensitivity-label{grid-column:2 / -1;justify-self:start;font-size:.8rem;display:flex;align-items:center;gap:8px}

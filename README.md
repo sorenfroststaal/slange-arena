@@ -44,7 +44,7 @@ Fri 360°-styring er valgt fra start. Brug venstre analogpind til at sigte, elle
 ## Controllerlobby og korte runder
 
 - Tryk **A/kryds** for at tilslutte dig og melde klar. Tryk igen for at skifte status. **X/firkant** skifter farve, **Y/trekant** skifter mønster, og **B/cirkel** fjerner klar-status.
-- Den første aktive controller er vært. Brug D-pad op/ned til at vælge en indstilling, venstre/højre til at ændre den og Start/Options til at starte. Værten kan navigere i pause- og resultatmenuerne med D-pad og A/kryds.
+- Alle aktive controllere kan styre lobby, pause og resultater med D-pad eller venstre stick. Brug op/ned til at vælge, venstre/højre til at ændre og A/kryds til at aktivere knapper. Start/Options starter kampen, når de tilmeldte controllere er klar.
 - **Sidste slange · Bedst af 5** giver op til fem runder à 30 sekunder. Første til tre rundesejre vinder. En delt rundesejr giver ingen rundesejr. Efter fem runder afgør antallet af rundesejre serien, med delt sejr ved lighed.
 - I **Flest point** blinker slangen et sekund efter genoplivning og kan passere gennem andre slanger i den tid. Kanten og sten er stadig farlige.
 - Den valgfri **Guldpille** varsles i to sekunder og kan derefter samles i otte sekunder. Den giver fem point og fire kropsled.
@@ -57,3 +57,7 @@ Navne kan skrives direkte i spillerlisten. Med en controller åbner **LB/L1** di
 Under **Kampregler** kan slangernes og pillernes visuelle størrelse vælges hver for sig. Begge står på 100 % som standard. Kollisions- og opsamlingsafstandene følger de samme regler ved alle visuelle størrelser.
 
 **Controllerregistrering** står som standard på Automatisk. Spillet foretrækker SDL og kan bruge Electrons browserregistrering, når SDL ikke aktiverer en controller. Du kan også vælge en af metoderne manuelt i lobbyen. Tryk på en knap eller bevæg venstre stick, og se registreringsmetoden og controllernavnene under feltet. For 8BitDo Ultimate 2C Wireless angiver producenten 2,4 GHz-modtager eller USB-kabel til Windows.
+
+Hver spiller kan vælge **Rolig**, **Normal** eller **Følsom** i sin spillerrække. Det styrer stickens dødfelt og, i 360°-tilstand, hvor hurtigt slangen drejer. Vælg **Tillad gennem egen krop** under Mutatorer, hvis selvkollisioner skal slås fra. Ved død bliver hvert synligt kropsled til én spiselig pille. Piller på samme sted kan samles på én gang og viser deres antal.
+
+Windows-versionen indlæser de to relevante DirectInput-profiler til Ultimate 2C fra [SDL's controllerdatabase](https://github.com/libsdl-org/SDL/blob/main/src/joystick/SDL_gamepad_db.h) ud over SDL's indbyggede profiler. Steam Input kan fortsat bruges.

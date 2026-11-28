@@ -10,6 +10,14 @@ try {
   console.error('SDL-controller kunne ikke startes:', error.message)
 }
 
+if (controller && process.platform === 'win32') {
+  try {
+    controller.addMappings(require('./controller-mappings.cjs'))
+  } catch (error) {
+    console.warn('De ekstra 8BitDo-profiler kunne ikke indlæses:', error.message)
+  }
+}
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   const window = new BrowserWindow({
